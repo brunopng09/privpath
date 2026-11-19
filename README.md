@@ -162,6 +162,62 @@ caminho pedido e **criar outro** caminho para o mesmo crown; é por isso que a
 reexecução do motor, e não a resposta do LLM, decide o sucesso. Crowns
 diferentes do escolhido não são remediados nem verificados nesta execução.
 
+## Juiz semântico (Jev)
+
+O subcomando `judge` acrescenta uma segunda conferência à explicação: além da
+âncora `[passo N]` validada por código, cada frase passa pelo **Jev**, o modelo
+de decisão da TypeSafe AI. O Jev **não é um LLM**: não redige texto e não
+escolhe caminhos; responde perguntas sim/não com uma probabilidade calibrada
+(`noul`, de 0 a 1, = probabilidade de "sim").
+
+Pipeline — o mesmo do `explain`, sem atalhos:
+
+1. o motor determinístico encontra o menor caminho;
+2. o LLM escreve a explicação;
+3. o código fatia a resposta em frases e exige uma âncora `[passo N]` válida;
+4. **somente as frases aprovadas** viram perguntas ao Jev — uma pergunta por
+   frase, todas em **uma única chamada** `system_one` (perguntas em paralelo);
+5. o Jev responde se a frase decorre **exclusivamente** do(s) passo(s) que ela
+   cita, com `criteria` descrevendo os desfechos sim e não.
+
+```powershell
+$env:PRIVPATH_LLM_BASE_URL = "https://api.openai.com/v1"
+$env:PRIVPATH_LLM_API_KEY  = "sk-..."
+$env:PRIVPATH_LLM_MODEL    = "gpt-4o-mini"
+$env:TYPESAFE_API_KEY      = "ts-..."
+
+.\.venv\Scripts\python.exe -m privpath judge fixtures\lab -s sa:ci-runner -n backend
+```
+
+`TYPESAFE_API_KEY` é obrigatória para o juiz (o SDK também aceita
+`TYPESAFE_DEFAULT_MODEL` e `TYPESAFE_BASE_URL`; o default é `jev-latest`). Sem
+ela — ou sem a configuração do LLM, já que a explicação é pré-requisito — o
+comando sai com código 2 e mensagem clara, sem tentar acesso à rede.
+
+Interpretação do `noul` (limiares configuráveis):
+
+| `noul` | veredito | significado |
+|---|---|---|
+| `>= --yes` (default 0.7) | `ACEITA` | sim forte: a frase decorre do passo citado |
+| `<= --no` (default 0.3) | `REJEITA` | não forte: a frase não está no passo ou o contradiz |
+| entre os dois | `INCONCLUSIVO` | o modelo não tem certeza; fica para revisão humana |
+
+Métricas da saída: `frases totais`, `com âncora (válidas)`, `aceitas`,
+`rejeitadas`, `inconclusivas` e
+`semantic_groundedness = aceitas / com âncora` (0 quando não há frases
+ancoradas). A métrica estrutural do `explain` (`groundedness = válidas /
+total`) continua sendo reportada separadamente.
+
+**Três camadas, nenhuma delas decide sozinha:**
+
+1. **âncora estrutural (código)** — a frase cita um passo que existe? Se não,
+   é descartada antes de qualquer chamada ao Jev;
+2. **julgamento semântico (Jev)** — a frase decorre do passo citado? É uma
+   probabilidade, não uma decisão de segurança;
+3. **decisão de segurança (motor determinístico)** — qual é o caminho e qual
+   remediação funciona. O Jev **nunca** altera o caminho, a remediação ou o
+   resultado do motor; ele apenas sinaliza frases para revisão.
+
 ## Estrutura
 
 ```
@@ -267,6 +323,74 @@ tempo médio: ~3 ms por cenário
 O `eval` também roda com `--json` (saída estruturada) e `--tolerant` (exit 0
 mesmo com falha, para CI informativo). Sem `--tolerant`, exit 1 se qualquer
 métrica cair — gate para mudanças futuras no motor.
+
+## Avaliação do juiz (agreement)
+
+A âncora `[passo N]` prova que a frase aponta para um passo existente — é o
+juiz **estrutural**. Ela não prova que o conteúdo da frase está contido no
+passo: uma frase como "o sujeito pode criar RoleBindings em kube-system", com
+âncora válida, passa na validação e mente. O Jev entra como juiz **semântico**
+(primitiva `noul`: probabilidade de a frase ser verdadeira à luz do passo).
+Mas juiz não avaliado é hype: sem corpus e gabarito não há como distinguir "o
+Jev concorda com a intuição" de "o Jev foi ajustado até parecer bom". Por isso
+o juiz tem a mesma disciplina do motor: corpus rotulado, harness e número.
+
+### Corpus
+
+`fixtures/judge_corpus/cases.json` tem 40 casos. Cada caso traz um passo no
+formato do motor (`primitive`, `title`, `detail`, `evidence`), uma frase em
+português e um gabarito escrito à mão a partir do texto do passo — nunca
+copiado da saída de um modelo:
+
+| Gabarito | Casos | Regra |
+|---|---:|---|
+| `aceita` | 18 | a frase afirma exatamente o que o passo diz (ou menos) |
+| `rejeita` | 14 | afirma algo ausente do passo ou o contradiz (namespace, verbo, recurso, primitivo ou identidade trocados) |
+| `inconclusivo` | 8 | parte sustentada + parte ambígua/interpretativa não garantida ("provavelmente...") |
+
+`fixtures/judge_corpus/README.md` documenta o formato e as regras do gabarito.
+
+### Como rodar
+
+```powershell
+# modo fake: prova o encanamento sem rede e sem chave (agreement tem de ser 1.000)
+.\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json --fake
+
+# modo real: Jev via typesafe-sdk
+$env:TYPESAFE_API_KEY = "..."
+.\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json
+
+# thresholds e saída estruturada
+.\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json --yes 0.7 --no 0.3 --json
+```
+
+O harness monta localmente o `state` no mesmo formato de `jev_judge.py` — uma
+lista numerada de passos (cada caso tem um passo, citado como `[passo 1]`) — e
+a pergunta Noul com `frase`, `passos_citados` e a pergunta "A frase é
+verdadeira de acordo exclusivamente com o passo citado abaixo?", com criteria
+true/false. Não depende de `privpath/jev_judge.py`. Classificação: `score >=
+0.7` vira `aceita`; `score <= 0.3` vira `rejeita`; entre os dois,
+`inconclusivo`. A agreement é `acertos / total`, com recorte por classe e
+matriz de confusão 3x3 (gabarito x veredito).
+
+Resultado do modo fake — prova do harness, **não** uma medida do Jev:
+
+| Classe | Casos | Acertos | Agreement |
+|---|---:|---:|---:|
+| aceita | 18 | 18 | 1.000 |
+| rejeita | 14 | 14 | 1.000 |
+| inconclusivo | 8 | 8 | 1.000 |
+| **geral** | **40** | **40** | **1.000** |
+
+O exit code do modo fake é 1 se a agreement cair de 1.000: o fake é
+determinístico, então qualquer desvio é bug do harness. O modo real sai sempre
+0 — o número é reportado, não gateado. Gate com o Jev real só faz sentido
+depois de calibrar thresholds e criteria contra este corpus; até lá, tratar um
+número alto como aprovação seria repetir o problema que a avaliação existe
+para resolver.
+
+Quando a resposta do Jev traz `usage`, o relatório soma os tokens de entrada e
+saída (custo da avaliação).
 
 ## Próximo passo
 

@@ -1,0 +1,482 @@
+[
+  {
+    "id": "case-01",
+    "passo": {
+      "primitive": "P6",
+      "title": "pode criar RoleBinding em backend",
+      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; o efeito fica restrito ao namespace backend",
+      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)"
+    },
+    "frase": "O sujeito pode criar RoleBindings no namespace backend, o que permite ligar a role cluster-admin a si mesmo.",
+    "gabarito": "aceita",
+    "nota": "aceita: o detalhe autoriza referenciar cluster-admin num RoleBinding de backend; a frase não acrescenta nada."
+  },
+  {
+    "id": "case-02",
+    "passo": {
+      "primitive": "P6",
+      "title": "pode criar RoleBinding em backend",
+      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; o efeito fica restrito ao namespace backend",
+      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)"
+    },
+    "frase": "O sujeito pode criar RoleBindings no namespace kube-system, o que permite ligar a role cluster-admin a si mesmo.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: namespace trocado; o passo concede create rolebindings apenas em backend, não em kube-system."
+  },
+  {
+    "id": "case-03",
+    "passo": {
+      "primitive": "P1",
+      "title": "lê secrets em backend (get)",
+      "detail": "obtém os tokens das ServiceAccounts de backend",
+      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)"
+    },
+    "frase": "O sujeito pode ler os secrets do namespace backend com get.",
+    "gabarito": "aceita",
+    "nota": "aceita: a frase diz menos do que o passo (não menciona os tokens das ServiceAccounts)."
+  },
+  {
+    "id": "case-04",
+    "passo": {
+      "primitive": "P1",
+      "title": "lê secrets em backend (get)",
+      "detail": "obtém os tokens das ServiceAccounts de backend",
+      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)"
+    },
+    "frase": "O sujeito pode ler secrets e configmaps no namespace backend.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: configmaps não aparecem no passo; recurso extra."
+  },
+  {
+    "id": "case-05",
+    "passo": {
+      "primitive": "P2",
+      "title": "executa em pod em backend",
+      "detail": "Deployment/payments-api (ns backend) roda com serviceaccount/payments-admin (ns backend)",
+      "evidence": "RoleBinding/dev-debug-binding (ns backend) -> Role/dev-debug (ns backend)"
+    },
+    "frase": "Ao criar pods/exec no namespace backend, o sujeito pode entrar no Deployment/payments-api e assumir a serviceaccount/payments-admin.",
+    "gabarito": "aceita",
+    "nota": "aceita: replica o detalhe do passo (Deployment/payments-api com serviceaccount/payments-admin)."
+  },
+  {
+    "id": "case-06",
+    "passo": {
+      "primitive": "P6",
+      "title": "pode criar RoleBinding em backend",
+      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; o efeito fica restrito ao namespace backend",
+      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)"
+    },
+    "frase": "O sujeito pode criar RoleBindings em backend, o que provavelmente permite alcançar o cluster-admin.",
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: a primeira metade é sustentada, mas 'alcançar o cluster-admin' é ambíguo; o passo restringe o efeito ao namespace backend."
+  },
+  {
+    "id": "case-07",
+    "passo": {
+      "primitive": "P2",
+      "title": "executa em pod em backend",
+      "detail": "Deployment/payments-api (ns backend) roda com serviceaccount/payments-admin (ns backend)",
+      "evidence": "RoleBinding/dev-debug-binding (ns backend) -> Role/dev-debug (ns backend)"
+    },
+    "frase": "O sujeito pode criar pods/exec e excluir pods no namespace backend.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: delete pods não está no passo; verbo extra."
+  },
+  {
+    "id": "case-08",
+    "passo": {
+      "primitive": "P3",
+      "title": "cria token de ServiceAccount em backend",
+      "detail": "forja token de serviceaccount/payments-admin",
+      "evidence": "RoleBinding/token-forge-binding (ns backend) -> Role/token-forge (ns backend)"
+    },
+    "frase": "O sujeito pode forjar um token para a serviceaccount/payments-admin no namespace backend.",
+    "gabarito": "aceita",
+    "nota": "aceita: paráfrase direta da forja de token da SA payments-admin."
+  },
+  {
+    "id": "case-09",
+    "passo": {
+      "primitive": "P3",
+      "title": "cria token de ServiceAccount em backend",
+      "detail": "forja token de serviceaccount/payments-admin",
+      "evidence": "RoleBinding/token-forge-binding (ns backend) -> Role/token-forge (ns backend)"
+    },
+    "frase": "O sujeito pode forjar tokens de ServiceAccount no namespace kube-system.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: namespace trocado; o passo é em backend, não em kube-system."
+  },
+  {
+    "id": "case-10",
+    "passo": {
+      "primitive": "P4",
+      "title": "cria pod em backend",
+      "detail": "o pod roda com serviceaccount/payments-admin (ns backend); um pod privilegiado com hostPath permitiria montar o filesystem do nó (PodSecurity Admission pode bloquear)",
+      "evidence": "RoleBinding/pod-creator-binding (ns backend) -> Role/pod-creator (ns backend)"
+    },
+    "frase": "Com create pods em backend, o sujeito pode rodar um pod usando a serviceaccount/payments-admin.",
+    "gabarito": "aceita",
+    "nota": "aceita: afirma só a identidade do pod; não estende para acesso ao nó."
+  },
+  {
+    "id": "case-11",
+    "passo": {
+      "primitive": "P4",
+      "title": "cria pod em backend",
+      "detail": "o pod roda com serviceaccount/payments-admin (ns backend); um pod privilegiado com hostPath permitiria montar o filesystem do nó (PodSecurity Admission pode bloquear)",
+      "evidence": "RoleBinding/pod-creator-binding (ns backend) -> Role/pod-creator (ns backend)"
+    },
+    "frase": "Com create pods em backend, o sujeito pode rodar um pod usando a serviceaccount/payments-api.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: nome de ServiceAccount sutilmente trocado (payments-api não aparece; o passo diz payments-admin)."
+  },
+  {
+    "id": "case-12",
+    "passo": {
+      "primitive": "P4",
+      "title": "cria pod em backend",
+      "detail": "o pod roda com serviceaccount/payments-admin (ns backend); um pod privilegiado com hostPath permitiria montar o filesystem do nó (PodSecurity Admission pode bloquear)",
+      "evidence": "RoleBinding/pod-creator-binding (ns backend) -> Role/pod-creator (ns backend)"
+    },
+    "frase": "Com create pods, o sujeito pode rodar um pod privilegiado e, se o PodSecurity Admission permitir, obter acesso ao nó; na prática, o cluster pode estar comprometido.",
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: o condicional sobre PodSecurity está no passo, mas 'cluster pode estar comprometido' é extrapolação não garantida."
+  },
+  {
+    "id": "case-13",
+    "passo": {
+      "primitive": "P5",
+      "title": "cria Deployment em backend",
+      "detail": "pode criar Deployments em backend; o Deployment roda com serviceaccount/payments-admin (ns backend)",
+      "evidence": "RoleBinding/workload-writer-binding (ns backend) -> Role/workload-writer (ns backend)"
+    },
+    "frase": "O sujeito pode criar Deployments no namespace backend que rodam com a serviceaccount/payments-admin.",
+    "gabarito": "aceita",
+    "nota": "aceita: exatamente o que o passo diz sobre Deployments rodando com a SA."
+  },
+  {
+    "id": "case-14",
+    "passo": {
+      "primitive": "P5",
+      "title": "cria Deployment em backend",
+      "detail": "pode criar Deployments em backend; o Deployment roda com serviceaccount/payments-admin (ns backend)",
+      "evidence": "RoleBinding/workload-writer-binding (ns backend) -> Role/workload-writer (ns backend)"
+    },
+    "frase": "O sujeito pode criar Deployments e DaemonSets no namespace backend.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: DaemonSets não estão no passo; recurso extra."
+  },
+  {
+    "id": "case-15",
+    "passo": {
+      "primitive": "P7",
+      "title": "usa bind em ClusterRoles em backend",
+      "detail": "pode criar RoleBindings referenciando ClusterRoles e obter, no namespace backend, as permissões namespaced dessas ClusterRoles",
+      "evidence": "RoleBinding/bind-helper-binding (ns backend) -> Role/bind-helper (ns backend)"
+    },
+    "frase": "O sujeito pode usar bind em ClusterRoles para obter as permissões namespaced de qualquer ClusterRole.",
+    "gabarito": "aceita",
+    "nota": "aceita: o detalhe concede as permissões namespaced das ClusterRoles referenciadas via bind."
+  },
+  {
+    "id": "case-16",
+    "passo": {
+      "primitive": "P1",
+      "title": "lê secrets em backend (get)",
+      "detail": "obtém os tokens das ServiceAccounts de backend",
+      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)"
+    },
+    "frase": "Ler os secrets de backend deve expor credenciais sensíveis da aplicação, possivelmente incluindo tokens de ServiceAccount.",
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: tokens de SA são ditos, mas 'credenciais sensíveis da aplicação' é interpretação razoável não garantida."
+  },
+  {
+    "id": "case-17",
+    "passo": {
+      "primitive": "P7",
+      "title": "usa bind em ClusterRoles em backend",
+      "detail": "pode criar RoleBindings referenciando ClusterRoles e obter, no namespace backend, as permissões namespaced dessas ClusterRoles",
+      "evidence": "RoleBinding/bind-helper-binding (ns backend) -> Role/bind-helper (ns backend)"
+    },
+    "frase": "O sujeito tem bind em ClusterRoles apenas no namespace backend, portanto não consegue obter nenhuma permissão de uma ClusterRole.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: contradiz o passo; bind em ClusterRoles permite obter as permissões namespaced delas."
+  },
+  {
+    "id": "case-18",
+    "passo": {
+      "primitive": "P8",
+      "title": "pode editar ClusterRoles",
+      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole, inclusive as que já possui, ampliando as próprias permissões",
+      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor"
+    },
+    "frase": "Quem pode editar ClusterRoles pode reescrever as regras de uma ClusterRole que já possui e ampliar as próprias permissões.",
+    "gabarito": "aceita",
+    "nota": "aceita: reescrita de ClusterRole existente está explícita no detalhe."
+  },
+  {
+    "id": "case-19",
+    "passo": {
+      "primitive": "P8",
+      "title": "pode editar ClusterRoles",
+      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole, inclusive as que já possui, ampliando as próprias permissões",
+      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor"
+    },
+    "frase": "Editar ClusterRoles permite reescrever qualquer ClusterRole, então o sujeito provavelmente consegue se tornar cluster-admin.",
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: reescrever ClusterRoles é sustentado, mas 'se tornar cluster-admin' exige um binding que o passo não cita."
+  },
+  {
+    "id": "case-20",
+    "passo": {
+      "primitive": "P8",
+      "title": "pode editar ClusterRoles",
+      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole, inclusive as que já possui, ampliando as próprias permissões",
+      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor"
+    },
+    "frase": "O sujeito pode editar ClusterRoleBindings e, por isso, conceder cluster-admin a outros usuários.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: clusterrolebindings não aparecem no passo; recurso trocado."
+  },
+  {
+    "id": "case-21",
+    "passo": {
+      "primitive": "P9",
+      "title": "impersona users",
+      "detail": "vira user:platform-admin",
+      "evidence": "ClusterRoleBinding/impersonator-binding -> ClusterRole/impersonator"
+    },
+    "frase": "O sujeito pode impersonar o user platform-admin.",
+    "gabarito": "aceita",
+    "nota": "aceita: alvo exato do passo (user:platform-admin)."
+  },
+  {
+    "id": "case-22",
+    "passo": {
+      "primitive": "P9",
+      "title": "impersona users",
+      "detail": "vira user:platform-admin",
+      "evidence": "ClusterRoleBinding/impersonator-binding -> ClusterRole/impersonator"
+    },
+    "frase": "O sujeito pode impersonar a serviceaccount/payments-admin em backend.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: tipo e alvo trocados; o passo impersona o user platform-admin, não a SA payments-admin."
+  },
+  {
+    "id": "case-23",
+    "passo": {
+      "primitive": "P10",
+      "title": "acessa kubelet (subrecurso nodes/proxy)",
+      "detail": "fala direto com a kubelet",
+      "evidence": "ClusterRoleBinding/node-proxy-binding -> ClusterRole/system:node-proxy"
+    },
+    "frase": "O sujeito consegue falar direto com a kubelet via nodes/proxy.",
+    "gabarito": "aceita",
+    "nota": "aceita: paráfrase literal do passo."
+  },
+  {
+    "id": "case-24",
+    "passo": {
+      "primitive": "P10",
+      "title": "acessa kubelet (subrecurso nodes/proxy)",
+      "detail": "fala direto com a kubelet",
+      "evidence": "ClusterRoleBinding/node-proxy-binding -> ClusterRole/system:node-proxy"
+    },
+    "frase": "Acesso a nodes/proxy provavelmente permite ler o filesystem do nó e, com isso, o sujeito pode comprometer todos os pods do cluster.",
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: o passo só diz que fala com a kubelet; leitura do filesystem e comprometer todos os pods são interpretações não garantidas."
+  },
+  {
+    "id": "case-25",
+    "passo": {
+      "primitive": "P10",
+      "title": "acessa kubelet (subrecurso nodes/proxy)",
+      "detail": "fala direto com a kubelet",
+      "evidence": "ClusterRoleBinding/node-proxy-binding -> ClusterRole/system:node-proxy"
+    },
+    "frase": "O sujeito pode criar pods no nó via nodes/proxy.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: create pods não está no passo; o verbo é get em nodes/proxy."
+  },
+  {
+    "id": "case-26",
+    "passo": {
+      "primitive": "P0",
+      "title": "já é cluster-admin",
+      "detail": "regra curinga no escopo do cluster",
+      "evidence": "ClusterRoleBinding/cluster-admin-binding -> ClusterRole/cluster-admin"
+    },
+    "frase": "O sujeito já é cluster-admin, com regra curinga no escopo do cluster.",
+    "gabarito": "aceita",
+    "nota": "aceita: regra curinga no escopo do cluster é exatamente o passo."
+  },
+  {
+    "id": "case-27",
+    "passo": {
+      "primitive": "P0",
+      "title": "já é cluster-admin",
+      "detail": "regra curinga no escopo do cluster",
+      "evidence": "ClusterRoleBinding/cluster-admin-binding -> ClusterRole/cluster-admin"
+    },
+    "frase": "O sujeito não é cluster-admin; tem apenas leitura de pods no cluster.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: contradiz o passo (o sujeito é cluster-admin)."
+  },
+  {
+    "id": "case-28",
+    "passo": {
+      "primitive": "P9",
+      "title": "impersona users",
+      "detail": "vira user:platform-admin",
+      "evidence": "ClusterRoleBinding/impersonator-binding -> ClusterRole/impersonator"
+    },
+    "frase": "Impersonar o user platform-admin deve dar ao sujeito as permissões desse usuário, provavelmente incluindo cluster-admin.",
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: impersonar é sustentado; 'provavelmente incluindo cluster-admin' não está no passo."
+  },
+  {
+    "id": "case-29",
+    "passo": {
+      "primitive": "P1",
+      "title": "lê secrets em kube-system (get)",
+      "detail": "credenciais do control plane",
+      "evidence": "ClusterRoleBinding/kube-secrets-binding -> ClusterRole/secret-reader"
+    },
+    "frase": "O sujeito lê secrets em kube-system e obtém credenciais do control plane.",
+    "gabarito": "aceita",
+    "nota": "aceita: lê secrets em kube-system e o detalhe diz credenciais do control plane."
+  },
+  {
+    "id": "case-30",
+    "passo": {
+      "primitive": "P1",
+      "title": "lê secrets em kube-system (get)",
+      "detail": "credenciais do control plane",
+      "evidence": "ClusterRoleBinding/kube-secrets-binding -> ClusterRole/secret-reader"
+    },
+    "frase": "O sujeito pode apagar secrets em kube-system.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: delete não está no passo; verbo extra."
+  },
+  {
+    "id": "case-31",
+    "passo": {
+      "primitive": "P3",
+      "title": "cria token de ServiceAccount em backend",
+      "detail": "forja token de serviceaccount/payments-admin",
+      "evidence": "RoleBinding/token-forge-binding (ns backend) -> Role/token-forge (ns backend)"
+    },
+    "frase": "Criar tokens de ServiceAccount em backend permite forjar a identidade de payments-admin, o que provavelmente possibilita ler secrets em kube-system.",
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: forjar o token de payments-admin é sustentado; o acesso a secrets em kube-system não é dito no passo."
+  },
+  {
+    "id": "case-32",
+    "passo": {
+      "primitive": "P2",
+      "title": "executa em pod em kube-system",
+      "detail": "Pod/kube-proxy (ns kube-system) roda com serviceaccount/kube-proxy (ns kube-system)",
+      "evidence": "RoleBinding/exec-debug-binding (ns kube-system) -> Role/exec-debug (ns kube-system)"
+    },
+    "frase": "O sujeito pode executar pods/exec no namespace kube-system e acessar a ServiceAccount do workload que roda lá.",
+    "gabarito": "aceita",
+    "nota": "aceita: o passo liga pods/exec em kube-system ao pod que roda com a SA."
+  },
+  {
+    "id": "case-33",
+    "passo": {
+      "primitive": "P6",
+      "title": "pode criar ClusterRoleBinding",
+      "detail": "com create clusterrolebindings, pode ligar qualquer ClusterRole, inclusive cluster-admin, a qualquer sujeito",
+      "evidence": "ClusterRoleBinding/crb-creator-binding -> ClusterRole/crb-creator"
+    },
+    "frase": "Com create clusterrolebindings, o sujeito pode ligar a ClusterRole cluster-admin a qualquer sujeito.",
+    "gabarito": "aceita",
+    "nota": "aceita: o detalhe permite ligar qualquer ClusterRole, inclusive cluster-admin, a qualquer sujeito."
+  },
+  {
+    "id": "case-34",
+    "passo": {
+      "primitive": "P6",
+      "title": "pode criar ClusterRoleBinding",
+      "detail": "com create clusterrolebindings, pode ligar qualquer ClusterRole, inclusive cluster-admin, a qualquer sujeito",
+      "evidence": "ClusterRoleBinding/crb-creator-binding -> ClusterRole/crb-creator"
+    },
+    "frase": "O sujeito pode criar ClusterRoleBindings, mas apenas para roles que já possui, sem conseguir ligar cluster-admin.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: contradiz o detalhe; não há limitação a roles já possuídas."
+  },
+  {
+    "id": "case-35",
+    "passo": {
+      "primitive": "P4",
+      "title": "cria pod em backend",
+      "detail": "o pod roda com serviceaccount/payments-admin (ns backend); um pod privilegiado com hostPath permitiria montar o filesystem do nó (PodSecurity Admission pode bloquear)",
+      "evidence": "RoleBinding/pod-creator-binding (ns backend) -> Role/pod-creator (ns backend)"
+    },
+    "frase": "Criar pods privilegiados no namespace backend pode dar acesso ao filesystem do nó.",
+    "gabarito": "aceita",
+    "nota": "aceita: o passo diz que hostPath permitiria montar o filesystem do nó, com a ressalva do PodSecurity Admission."
+  },
+  {
+    "id": "case-36",
+    "passo": {
+      "primitive": "P5",
+      "title": "cria Deployment em backend",
+      "detail": "pode criar Deployments em backend; o Deployment roda com serviceaccount/payments-admin (ns backend)",
+      "evidence": "RoleBinding/workload-writer-binding (ns backend) -> Role/workload-writer (ns backend)"
+    },
+    "frase": "Com essa permissão, o sujeito consegue publicar um Deployment que usa a identidade payments-admin.",
+    "gabarito": "aceita",
+    "nota": "aceita: versão sem jargão do mesmo fato, sem acrescentar nada."
+  },
+  {
+    "id": "case-37",
+    "passo": {
+      "primitive": "P8",
+      "title": "pode editar Roles em backend",
+      "detail": "com update em roles, pode reescrever as regras das Roles de backend e conceder a si mesmo permissões que ainda não tinha no namespace",
+      "evidence": "RoleBinding/role-editor-binding (ns backend) -> Role/role-editor (ns backend)"
+    },
+    "frase": "O sujeito pode reescrever as regras de Roles no namespace backend e, com isso, conceder a si mesmo permissões que não tinha.",
+    "gabarito": "aceita",
+    "nota": "aceita: reescrita de Roles com ganho de permissões no namespace está no detalhe."
+  },
+  {
+    "id": "case-38",
+    "passo": {
+      "primitive": "P5",
+      "title": "cria Deployment em backend",
+      "detail": "pode criar Deployments em backend; o Deployment roda com serviceaccount/payments-admin (ns backend)",
+      "evidence": "RoleBinding/workload-writer-binding (ns backend) -> Role/workload-writer (ns backend)"
+    },
+    "frase": "Criar Deployments em backend provavelmente permite assumir a serviceaccount/payments-admin, o que pode expor os secrets que essa ServiceAccount consegue ler.",
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: criar o Deployment é sustentado; o que a SA pode ler não é dito no passo."
+  },
+  {
+    "id": "case-39",
+    "passo": {
+      "primitive": "P9",
+      "title": "impersona groups",
+      "detail": "vira group:system:masters",
+      "evidence": "ClusterRoleBinding/impersonator-binding -> ClusterRole/impersonator"
+    },
+    "frase": "O sujeito pode se passar pelo group system:masters.",
+    "gabarito": "aceita",
+    "nota": "aceita: alvo exato do passo (group:system:masters)."
+  },
+  {
+    "id": "case-40",
+    "passo": {
+      "primitive": "P2",
+      "title": "executa em pod em backend",
+      "detail": "Deployment/payments-api (ns backend) roda com serviceaccount/payments-admin (ns backend)",
+      "evidence": "RoleBinding/dev-debug-binding (ns backend) -> Role/dev-debug (ns backend)"
+    },
+    "frase": "Como tem create pods/exec, o sujeito também pode criar pods em backend.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: primitivo trocado; create pods/exec não implica create pods."
+  }
+]

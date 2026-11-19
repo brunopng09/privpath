@@ -54,6 +54,11 @@ class ExplanationValidation:
     step_count: int
 
     @property
+    def valid_sentences(self) -> tuple[Sentence, ...]:
+        """Somente as frases que passaram na validação estrutural."""
+        return tuple(sentence for sentence in self.sentences if sentence.valid)
+
+    @property
     def total(self) -> int:
         return len(self.sentences)
 
@@ -198,42 +203,72 @@ def build_user_prompt(path: EscalationPath) -> str:
     return "\n".join(lines)
 
 
+def anchored_sentences(
+    validation: ExplanationValidation,
+) -> list[tuple[str, list[int]]]:
+    """Frases válidas e os passos que cada uma cita (números 1-based)."""
+    return [
+        (sentence.text, list(sentence.refs))
+        for sentence in validation.valid_sentences
+    ]
+
+
+@dataclass(frozen=True)
+class ExplanationRun:
+    """Resultado do pipeline de explicação, antes de qualquer formatação."""
+
+    subject: Subject
+    path: EscalationPath | None
+    validation: ExplanationValidation | None = None
+
+
+def run_explanation(
+    args: argparse.Namespace,
+    client: LLMClient | None = None,
+) -> ExplanationRun:
+    """Roda o pipeline do `explain`: carregar, resolver, analisar, explicar, validar.
+
+    Devolve ``path=None`` quando não há caminho de escalada. Erros de uso
+    (``ValueError``) e de configuração/transporte do LLM (``LLMError``) sobem
+    para o chamador decidir como reportar — é o que permite ao juiz Jev
+    reaproveitar exatamente o mesmo pipeline.
+    """
+    catalog = load(args.paths)
+    subject = parse_subject(args.subject, getattr(args, "namespace", None))
+
+    paths = analyze(catalog, subject)
+    if not paths:
+        return ExplanationRun(subject=subject, path=None)
+
+    path = min(paths, key=lambda candidate: (candidate.depth, candidate.crown.key))
+
+    if client is None:
+        client = LLMClient(LLMConfig.from_env())
+
+    answer = client.chat(
+        system=build_system_prompt(path.depth),
+        user=build_user_prompt(path),
+    )
+    validation = validate_explanation(answer, path.depth)
+    return ExplanationRun(subject=subject, path=path, validation=validation)
+
+
 def explain_command(
     args: argparse.Namespace,
     client: LLMClient | None = None,
 ) -> int:
     """Executa `privpath explain`. `client` injetável existe para testes."""
-    catalog = load(args.paths)
     try:
-        subject = parse_subject(args.subject, getattr(args, "namespace", None))
-    except ValueError as exc:
+        run = run_explanation(args, client)
+    except (ValueError, LLMError) as exc:
         print(f"erro: {exc}", file=sys.stderr)
         return 2
 
-    paths = analyze(catalog, subject)
-    if not paths:
-        print(f"nenhum caminho de escalada encontrado para {subject}.")
+    if run.path is None or run.validation is None:
+        print(f"nenhum caminho de escalada encontrado para {run.subject}.")
         return 0
 
-    path = min(paths, key=lambda candidate: (candidate.depth, candidate.crown.key))
-
-    if client is None:
-        try:
-            client = LLMClient(LLMConfig.from_env())
-        except LLMError as exc:
-            print(f"erro: {exc}", file=sys.stderr)
-            return 2
-
-    try:
-        answer = client.chat(
-            system=build_system_prompt(path.depth),
-            user=build_user_prompt(path),
-        )
-    except LLMError as exc:
-        print(f"erro: {exc}", file=sys.stderr)
-        return 2
-
-    print(format_path(path))
+    print(format_path(run.path))
     print()
-    print(format_validation(validate_explanation(answer, path.depth)))
+    print(format_validation(run.validation))
     return 0

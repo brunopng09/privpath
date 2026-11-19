@@ -92,3 +92,22 @@ A análise roda UMA vez na criação da app; mudanças no YAML exigem reiniciar 
 processo. Alternativa: watch/re-análise a cada request. Custo: complexidade de
 concorrência num produto cuja fonte é um dump estático por natureza.
 
+## D16 — Jev como juiz, nunca decisor (2026-11-19)
+O Jev (TypeSafe, modelo "System One") entra exclusivamente na camada semântica:
+"esta frase decorre do passo citado?" — pergunta Noul com probabilidade.
+Thresholds 0.7/0.3 com faixa inconclusiva → revisão humana. As decisões de
+segurança (existe caminho? a correção funcionou?) permanecem do motor
+determinístico: probabilidade não compete com certeza exata (avaliação do motor:
+24/24). Alternativa: Jev decidindo o que é vulnerável. Custo: regressão de
+arquitetura — trocar zero erros medidos por 67,8% de acerto em benchmark.
+
+## D17 — Juiz avaliado antes de confiado (2026-11-19)
+O juiz tem corpus próprio: 40 frases com gabarito (18 aceita, 14 rejeita,
+8 inconclusivo — incluindo casos sutis: namespace trocado, subrecurso≠recurso,
+extrapolação plausível). O harness `judge_eval` mede agreement com matriz de
+confusão 3x3. Modo fake (determinístico, derivado do gabarito) prova o
+encanamento; o número REAL com a API exige TYPESAFE_API_KEY e calibração
+separada da validação (thresholds ajustados no mesmo corpus que reporta = 
+overfitting). Alternativa: adotar o juiz sem medição. Custo: hype sem
+engenharia — exatamente o que o projeto rejeita.
+
