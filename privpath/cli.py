@@ -199,6 +199,20 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return report.exit_code(args.tolerant)
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    try:
+        from .webapp import run
+    except ImportError as exc:  # pragma: no cover - webapp ainda não implementado
+        print(f"erro: interface web indisponível ({exc})", file=sys.stderr)
+        return 2
+    run(
+        paths=list(args.paths),
+        host=args.host,
+        port=args.port,
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="privpath",
@@ -260,6 +274,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_eval.add_argument("--json", action="store_true", help="imprime o resultado em JSON")
     p_eval.set_defaults(func=cmd_eval)
+
+    p_serve = sub.add_parser(
+        "serve", help="serve a interface web de análise (UI mínima)"
+    )
+    p_serve.add_argument(
+        "paths",
+        nargs="*",
+        default=["fixtures/lab"],
+        help="arquivos/diretórios de YAML (default: fixtures/lab)",
+    )
+    p_serve.add_argument("--host", default="127.0.0.1", help="bind (default 127.0.0.1)")
+    p_serve.add_argument("--port", type=int, default=8000, help="porta (default 8000)")
+    p_serve.set_defaults(func=cmd_serve)
 
     return parser
 
