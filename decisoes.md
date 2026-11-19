@@ -56,3 +56,39 @@ Limitação declarada: dump parcial subestata caminhos.
 
 ## D10 — Ordem de sacrifício
 Corta funcionalidade, nunca avaliação. Sem corpus + métricas, o projeto é demo.
+
+## D11 — Groundedness mede disciplina, não verdade (2026-11-19)
+A validação de `explain` verifica que cada frase cita um passo REAL do caminho
+([passo N] em 1..depth). Isso garante ancoração estrutural, não factualidade:
+uma frase inventada com âncora válida passa. A métrica reportada mede disciplina
+de citação. É por isso que a remediação (D12) é decidida por reexecução, nunca
+por confiança na prosa. Alternativa: NLI/validação semântica por modelo. Custo:
+modelo avaliando modelo, regressão de confiança.
+
+## D12 — Remediação verificada por reexecução (2026-11-19)
+O LLM devolve o dump inteiro corrigido. Antes de aceitar: (a) multiset de
+(kind, namespace, name) idêntico ao original — o fix remove PERMISSÕES, não
+objetos; (b) sujeito-alvo continua em algum binding; (c) o MOTOR reexecuta sobre
+o YAML proposto. Convergência = zero caminhos para o crown alvo. Máximo 3
+iterações; sem convergência, registro honesto + exit 1. O YAML gravado é sempre
+o que passou nas duas validações, byte-a-byte. Alternativa: aplicar diff textual
+proposto pelo LLM. Custo: diff cego sem prova — exatamente o que o projeto
+rejeita.
+
+## D13 — Transporte injetável no cliente LLM (2026-11-19)
+LLMClient(config, transport=None) repassa o transporte ao httpx.Client. Todo
+teste roda com httpx.MockTransport: zero rede, zero custo, zero flakiness. A
+bateria com API real é integração, não unidade. Alternativa: mockar o módulo.
+Custo: testes que não exercitam o código real do cliente.
+
+## D14 — Cytoscape vendado, sem CDN em runtime (2026-11-19)
+O arquivo minificado entra no repositório (373 KB) e é servido como static. A
+demo funciona offline e o avaliador que clona não depende de internet. Sem
+nenhuma chamada externa em HTML/CSS/JS. Alternativa: CDN. Custo: demo quebrada
+offline e privacidade do visitante vazando pra terceiros.
+
+## D15 — Snapshot estático na UI (2026-11-19)
+A análise roda UMA vez na criação da app; mudanças no YAML exigem reiniciar o
+processo. Alternativa: watch/re-análise a cada request. Custo: complexidade de
+concorrência num produto cuja fonte é um dump estático por natureza.
+

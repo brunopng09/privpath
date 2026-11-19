@@ -6,9 +6,14 @@ Recebe um dump de RBAC (`kubectl get ... -o yaml`), monta o grafo de permissões
 efetivas e responde **quem pode o quê, com evidência de onde vem cada permissão**
 — e **por onde se chega ao controle do cluster**.
 
-> Estado atual: **Fase 1 concluída** — parser, permissões efetivas, 10 primitivos
-> de escalada e busca de caminho (BFS) com evidência por salto.
-> Próximo: corpus com gabarito e métricas (Fase 2), depois UI e Docker (Fase 3).
+A parte de IA não decide nada: o **motor determinístico** encontra o caminho; o
+**LLM explica** (com citação obrigatória de passo, validada por código) e
+**propõe a correção** — que só é aceita depois de o próprio motor reexecutar a
+análise e provar que o caminho sumiu.
+
+> Estado: **4 fases concluídas** (motor, avaliação com corpus, produto com UI +
+> Docker, IA verificada). 112 testes; avaliação em 24 cenários com precisão,
+> recall e FP rate perfeitos; container validado de ponta a ponta.
 
 ---
 
@@ -38,6 +43,18 @@ python -m privpath can fixtures\lab sa:api-sa create pods/exec -n backend
 python -m privpath analyze fixtures\lab
 python -m privpath analyze fixtures\lab -s sa:ci-runner -n backend
 python -m privpath analyze fixtures\lab --max-depth 3 --fail-on-find
+
+# interface web: grafo interativo e lista de caminhos (http://127.0.0.1:8000)
+python -m privpath serve fixtures\lab
+
+# avalia o motor contra o corpus rotulado (gate de regressão)
+python -m privpath eval fixtures\corpus
+
+# explica o caminho com LLM (requer configuração de LLM, seção abaixo)
+python -m privpath explain fixtures\lab -s sa:ci-runner -n backend
+
+# propõe correção e PROVA que funciona, reexecutando o motor
+python -m privpath remediate fixtures\lab -s sa:ci-runner -n backend -o corrigido.yaml
 ```
 
 Saída do `analyze`:
@@ -149,18 +166,26 @@ diferentes do escolhido não são remediados nem verificados nesta execução.
 
 ```
 privpath/
-  model.py      semântica de Rule (wildcards, subrecursos, resourceNames, URLs)
-  parser.py     YAML -> objetos (aceita kind: List do kubectl) + workloads
-  catalog.py    índice, agregação de ClusterRole, permissões efetivas
-  primitives.py os 10 primitivos de escalada + crown jewels
-  engine.py     BFS de menor caminho, um caminho por crown por sujeito
-  report.py     formatação da saída
-  cli.py        summary | subjects | who-can | can | analyze
+  model.py       semântica de Rule (wildcards, subrecursos, resourceNames, URLs)
+  parser.py      YAML -> objetos (aceita kind: List do kubectl) + workloads
+  catalog.py     índice, agregação de ClusterRole, permissões efetivas
+  primitives.py  os 10 primitivos de escalada + crown jewels
+  engine.py      BFS de menor caminho, um caminho por crown por sujeito
+  report.py      formatação da saída
+  eval.py        harness de avaliação (precision/recall/FP rate/tempo)
+  webapp.py      interface web (FastAPI + Jinja2 + Cytoscape local)
+  llm.py         cliente LLM compatível com OpenAI (transporte injetável)
+  explain.py     explicação ancorada: [passo N] validado por código
+  remediate.py   loop de remediação verificada por reexecução
+  cli.py         summary | subjects | who-can | can | analyze | eval | serve | explain | remediate
 fixtures/
-  lab/          caminhos reais (2 saltos), workloads com SA privilegiada
-  safe/         sem escalada (base para medir falso positivo)
-  aggregation/  ClusterRole com aggregationRule
-tests/          23 testes de semântica, escopo, primitivos e busca
+  lab/           caminhos reais (2 saltos), workloads com SA privilegiada
+  safe/          sem escalada (base para medir falso positivo)
+  aggregation/   ClusterRole com aggregationRule
+  corpus/        24 cenários rotulados (avaliação do motor)
+  eval_smoke/    3 cenários mínimos do harness
+tests/           112 testes: semântica, escopo, primitivos, engine, eval, web, LLM, remediação
+decisoes.md      registro de decisões (contexto, escolha, alternativa, custo)
 ```
 
 ## Os 10 primitivos
@@ -211,6 +236,13 @@ tests/          23 testes de semântica, escopo, primitivos e busca
   `bind`). Escolha de pior caso — ver `decisoes.md` (D7).
 - **Dump parcial subestima caminhos** (D9): o motor só conhece SAs presentes em
   bindings/workloads do dump.
+- **Groundedness mede disciplina de citação, não verdade**: a âncora `[passo N]`
+  garante que a frase aponta para um passo real; o conteúdo semântico continua
+  sendo do modelo (D11).
+- **Remediação valida identidade de objetos, não conteúdo**: campos fora de
+  `rules` (ex.: `serviceAccountName` de workload) podem ser alterados sem
+  reprovação, salvo efeito no crown alvo (D12). Sobre-restrição de permissões
+  legítimas é aceita.
 - Associação **User → Group** não é modelada (só bindings diretos em Group).
 - `resourceNames` não suporta wildcard.
 - Nenhuma leitura de estado em runtime: tudo vem do YAML.
@@ -236,10 +268,11 @@ O `eval` também roda com `--json` (saída estruturada) e `--tolerant` (exit 0
 mesmo com falha, para CI informativo). Sem `--tolerant`, exit 1 se qualquer
 métrica cair — gate para mudanças futuras no motor.
 
-## Próximo passo (Fase 3)
+## Próximo passo
 
-1. UI mínima: lista de caminhos + grafo clicável.
-2. Docker Compose + `make demo`.
+Nada planejado — o escopo do MVP está completo. Ideias registradas para v2
+(se surgir demanda real): adaptador AWS IAM, primitivos CSR/webhook/PV-hostPath,
+watch em tempo real, gate de CI com o `eval` em pipeline.
 
 ## Executando
 
