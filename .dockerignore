@@ -1,0 +1,30 @@
+# Ambiente local e artefatos de build
+.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+**/*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+*.egg-info/
+**/*.egg-info/
+build/
+dist/
+
+# Git e configuração local
+.git/
+.gitignore
+.env
+
+# Dumps reais de cluster não devem vazar para dentro da imagem
+dump*.yaml
+
+# tests/ fica FORA da imagem de runtime: a demo serve fixtures/lab e não roda
+# pytest no container. fixtures/ (lab, safe, corpus, ...) ENTRA — é a entrada
+# default do `privpath serve` e também permite rodar `eval` dentro do container.
+tests/
+
+# Arquivos da demo que não afetam a imagem
+docker-compose.yml
+demo.ps1
+.DS_Store

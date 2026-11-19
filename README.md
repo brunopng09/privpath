@@ -155,3 +155,56 @@ métrica cair — gate para mudanças futuras no motor.
 
 1. UI mínima: lista de caminhos + grafo clicável.
 2. Docker Compose + `make demo`.
+
+## Executando
+
+### Demo local (PowerShell)
+
+```powershell
+.\demo.ps1
+```
+
+Sobe a UI em **http://localhost:8000** servindo `fixtures\lab`. Opções:
+
+```powershell
+.\demo.ps1 -Paths fixtures\lab -Port 8080
+.\demo.ps1 -Paths fixtures\lab,fixtures\safe
+```
+
+O script usa o `.venv` do próprio projeto e avisa como criá-lo se faltar. Se a
+execução de scripts estiver bloqueada pela política do PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\demo.ps1
+```
+
+### Servidor manual
+
+```powershell
+.\.venv\Scripts\python.exe -m privpath serve fixtures\lab
+```
+
+Default: `127.0.0.1:8000`. Para expor em outra interface/porta:
+
+```powershell
+.\.venv\Scripts\python.exe -m privpath serve fixtures\lab --host 0.0.0.0 --port 8000
+```
+
+### Docker
+
+```powershell
+docker compose up --build
+```
+
+Depois abra **http://localhost:8000**. A imagem escuta em `0.0.0.0:8000`,
+roda como usuário não-root e serve `fixtures/lab`; `Ctrl+C` encerra.
+
+> A UI não carrega nada de CDN em runtime: o Cytoscape (e demais assets) é
+> servido localmente pela própria aplicação. A demo funciona offline.
+
+Para subir sem Compose:
+
+```powershell
+docker build -t privpath-demo .
+docker run --rm -p 8000:8000 privpath-demo
+```

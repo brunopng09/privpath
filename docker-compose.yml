@@ -1,0 +1,12 @@
+# Demo local: docker compose up --build
+# UI em http://localhost:8000 servindo fixtures/lab.
+
+services:
+  app:
+    build:
+      context: .
+    ports:
+      - "8000:8000"
+    # O comando vem do Dockerfile (python -m privpath serve ... 0.0.0.0:8000).
+    # Demo, não serviço de produção: sem restart automático.
+    restart: "no"

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PrivPath — caminhos de escalada de privilégio</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <h1>PrivPath</h1>
+        <p class="tagline">Caminhos de escalada de privilégio em Kubernetes RBAC</p>
+      </div>
+      <span class="snapshot-pill">snapshot estático</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="summary" aria-labelledby="resumo-title">
+      <h2 id="resumo-title">Resumo</h2>
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-number">{{ summary.subjects_with_paths }}</span>
+          <span class="stat-label">sujeito(s) com caminho</span>
+        </div>
+        <div class="stat">
+          <span class="stat-number">{{ summary.paths }}</span>
+          <span class="stat-label">caminho(s) de escalada</span>
+        </div>
+      </div>
+
+      {% if summary.crowns %}
+      <div class="crown-dist" aria-label="distribuição por crown jewel">
+        {% for crown in summary.crowns %}
+        <span class="badge crown-{{ crown.level }}" title="{{ crown.label }} — {{ crown.detail }}">{{ crown.key }} · {{ crown.count }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <p class="meta">
+        {{ summary.files }} arquivo(s) analisado(s) · {{ summary.objects }} objeto(s) RBAC · {{ summary.workloads }} workload(s)
+      </p>
+
+      {% if warnings %}
+      <div class="warnings" role="note">
+        <strong>Avisos da carga</strong>
+        <ul>
+          {% for warning in warnings %}
+          <li>{{ warning }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="graph-section" aria-labelledby="grafo-title">
+      <div class="section-head">
+        <div>
+          <h2 id="grafo-title">Grafo de escalada</h2>
+          <p class="hint">Clique em um nó ou aresta para ver os detalhes. Arraste e use a roda para navegar.</p>
+        </div>
+        <div id="legend" class="legend" aria-label="legenda do grafo"></div>
+      </div>
+      <div class="graph-shell">
+        <div id="cy" class="cy" role="img" aria-label="grafo interativo de caminhos de escalada"></div>
+        <aside id="panel" class="panel" aria-live="polite">
+          <p class="panel-empty">Selecione um nó ou uma aresta do grafo.</p>
+        </aside>
+      </div>
+      <noscript>
+        <p class="warnings">O grafo interativo requer JavaScript. Todos os caminhos estão listados abaixo.</p>
+      </noscript>
+    </section>
+
+    <section class="subjects" aria-labelledby="sujeitos-title">
+      <h2 id="sujeitos-title">Sujeitos com caminho ({{ summary.subjects_with_paths }})</h2>
+
+      {% for subject in subjects %}
+      <article class="subject">
+        <header class="subject-header">
+          <h3>{{ subject.label }}</h3>
+          <span class="meta">{{ subject.kind }} · {{ subject.path_count }} caminho(s)</span>
+        </header>
+
+        {% for path in subject.paths %}
+        <div class="path-card">
+          <div class="path-head">
+            <span class="path-route">{{ subject.label }} <span class="arrow">→</span> {{ path.crown.label }}</span>
+            <span class="badge crown-{{ path.crown.level }}">{{ path.crown.key }}</span>
+            <span class="meta">{{ path.depth }} salto(s)</span>
+          </div>
+
+          <ol class="steps">
+            {% for step in path.steps %}
+            <li class="step">
+              <div class="step-head">
+                <span class="primitive">{{ step.primitive }}</span>
+                <span class="step-title">{{ step.title }}</span>
+              </div>
+              <dl class="step-fields">
+                <dt>ganho</dt>
+                <dd>{{ step.detail }}</dd>
+                <dt>evidência</dt>
+                <dd>{{ step.evidence }}</dd>
+              </dl>
+            </li>
+            {% endfor %}
+          </ol>
+
+          <p class="crown-detail">
+            <span class="badge crown-{{ path.crown.level }}">crown</span>
+            <strong>{{ path.crown.label }}</strong> — {{ path.crown.detail }}
+          </p>
+        </div>
+        {% endfor %}
+      </article>
+      {% else %}
+      <p class="empty">Nenhum caminho de escalada encontrado nos arquivos analisados.</p>
+      {% endfor %}
+    </section>
+  </main>
+
+  <footer class="footer">
+    PrivPath · análise local, sem upload e sem chamadas externas
+  </footer>
+
+  {% if has_cytoscape %}
+  <script src="/static/cytoscape.min.js"></script>
+  {% endif %}
+  <script src="/static/graph.js"></script>
+</body>
+</html>
