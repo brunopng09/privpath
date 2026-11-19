@@ -1,0 +1,49 @@
+# Cenário seguro: nada aqui permite escalar privilégio.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: reader
+      namespace: app
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "configmaps", "services"]
+        verbs: ["get", "list", "watch"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: reader-binding
+      namespace: app
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: reader
+    subjects:
+      - kind: ServiceAccount
+        name: app-sa
+        namespace: app
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: node-viewer
+    rules:
+      - apiGroups: [""]
+        resources: ["nodes"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: node-viewer-binding
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: node-viewer
+    subjects:
+      - kind: ServiceAccount
+        name: ops-reader
+        namespace: ops

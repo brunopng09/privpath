@@ -1,0 +1,159 @@
+# Dump no formato que o kubectl devolve:
+#   kubectl get roles,clusterroles,rolebindings,clusterrolebindings -A -o yaml
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: cluster-admin
+      labels:
+        kubernetes.io/bootstrapping: rbac-defaults
+    rules:
+      - apiGroups: ["*"]
+        resources: ["*"]
+        verbs: ["*"]
+      - nonResourceURLs: ["*"]
+        verbs: ["*"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: payments-admin
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets", "serviceaccounts/token"]
+        verbs: ["get", "list", "create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: dev-debug
+      namespace: backend
+    rules:
+      - apiGroups: [""]
+        resources: ["pods/exec", "pods/log"]
+        verbs: ["create", "get"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: binding-admin
+      namespace: backend
+    rules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        resources: ["rolebindings"]
+        verbs: ["create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: read-only
+      namespace: monitoring
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "configmaps"]
+        verbs: ["get", "list", "watch"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: dev-debug-binding
+      namespace: backend
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: dev-debug
+    subjects:
+      - kind: ServiceAccount
+        name: api-sa
+        namespace: backend
+      - kind: Group
+        name: devs
+        apiGroup: rbac.authorization.k8s.io
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: binding-admin-binding
+      namespace: backend
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: binding-admin
+    subjects:
+      - kind: ServiceAccount
+        name: ci-runner
+        namespace: backend
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: read-only-binding
+      namespace: monitoring
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: read-only
+    subjects:
+      - kind: ServiceAccount
+        name: monitor-sa
+        namespace: monitoring
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: payments-admin-binding
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: payments-admin
+    subjects:
+      - kind: ServiceAccount
+        name: payments-admin
+        namespace: backend
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: cluster-admin-binding
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: cluster-admin
+    subjects:
+      - kind: ServiceAccount
+        name: platform-admin
+        namespace: kube-system
+
+  # Workloads: é o que permite responder "o que eu ganho podendo dar exec num pod?"
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: payments-api
+      namespace: backend
+    spec:
+      replicas: 2
+      selector:
+        matchLabels:
+          app: payments-api
+      template:
+        metadata:
+          labels:
+            app: payments-api
+        spec:
+          serviceAccountName: payments-admin
+          containers:
+            - name: api
+              image: example/payments:1.0
+
+  - apiVersion: v1
+    kind: Pod
+    metadata:
+      name: metrics-agent
+      namespace: monitoring
+    spec:
+      serviceAccountName: monitor-sa
+      containers:
+        - name: agent
+          image: example/agent:1.0
