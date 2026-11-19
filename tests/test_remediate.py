@@ -56,6 +56,10 @@ NO_SUBJECT = FIXED.replace(
     "subjects:\n  - kind: ServiceAccount\n    name: runner\n    namespace: x",
     "subjects: []",
 )
+BROKEN_RULES = ORIGINAL.replace(
+    'rules:\n  - apiGroups: [""]\n    resources: ["pods"]\n    verbs: ["create"]',
+    'rules: {isto: "nao e uma lista de regras"}',
+)
 
 
 class FakeClient:
@@ -151,6 +155,66 @@ def test_no_path_exits_0_without_needing_llm_config(tmp_path, capsys, monkeypatc
     assert code == 0
     assert "nenhum caminho para remediar" in captured.out
     assert not out.exists()
+
+
+def test_kind_list_dump_is_flattened_for_validation(tmp_path, capsys):
+    source = tmp_path / "rbac.yaml"
+    source.write_text(
+        yaml.safe_dump(
+            {"apiVersion": "v1", "kind": "List", "items": list(yaml.safe_load_all(ORIGINAL))},
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    fixed_docs = list(yaml.safe_load_all(ORIGINAL))
+    fixed_docs[1]["rules"][0]["verbs"] = ["get"]
+    fixed = yaml.safe_dump(
+        {"apiVersion": "v1", "kind": "List", "items": fixed_docs},
+        sort_keys=False,
+    )
+    out = tmp_path / "remediated.yaml"
+    fake = FakeClient(fixed)
+
+    code = remediate_command(make_args(source, out), client=fake)
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "análise reexecutada: 0 caminhos para node-access" in captured.out
+    written = yaml.safe_load(out.read_text(encoding="utf-8"))
+    assert written["kind"] == "List"
+    assert len(written["items"]) == 3
+
+
+def test_converges_on_second_iteration_using_corrected_yaml_as_new_base(tmp_path, capsys):
+    source = write_dump(tmp_path / "rbac.yaml")
+    out = tmp_path / "remediated.yaml"
+    fake = FakeClient([ORIGINAL, FIXED])
+
+    code = remediate_command(make_args(source, out), client=fake)
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert len(fake.calls) == 2
+    assert "remediação verificada em 2 iteração" in captured.out
+    # A segunda chamada recebe o estado corrigido (ainda inseguro) + o motivo.
+    second_prompt = fake.calls[1][1]
+    assert "ainda há 1 caminho(s) para node-access" in second_prompt
+    assert out.read_text(encoding="utf-8").strip() == FIXED.strip()
+
+
+def test_recovers_after_a_rejected_proposal(tmp_path, capsys):
+    source = write_dump(tmp_path / "rbac.yaml")
+    out = tmp_path / "remediated.yaml"
+    fake = FakeClient([NO_ROLE, FIXED])
+
+    code = remediate_command(make_args(source, out), client=fake)
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert len(fake.calls) == 2
+    assert "objetos do dump não preservados" in captured.out
+    assert "remediação verificada em 2 iteração" in captured.out
+    assert out.exists()
 
 
 def test_prompt_carries_full_dump_path_evidence_and_crown(tmp_path, capsys):
@@ -253,6 +317,20 @@ def test_invalid_yaml_fails_with_reason(tmp_path, capsys, payload):
     assert "não convergiu em 3 iterações" in captured.out
 
 
+def test_structurally_invalid_rbac_is_rejected_without_crashing(tmp_path, capsys):
+    source = write_dump(tmp_path / "rbac.yaml")
+    out = tmp_path / "remediated.yaml"
+    fake = FakeClient(BROKEN_RULES)
+
+    code = remediate_command(make_args(source, out), client=fake)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert not out.exists()
+    assert "não pôde ser analisado pelo motor" in captured.out
+    assert "não convergiu em 3 iterações" in captured.out
+
+
 def test_identical_yaml_runs_all_iterations_and_never_claims_success(tmp_path, capsys):
     source = write_dump(tmp_path / "rbac.yaml")
     out = tmp_path / "remediated.yaml"
@@ -274,6 +352,20 @@ def test_identical_yaml_runs_all_iterations_and_never_claims_success(tmp_path, c
 # --------------------------------------------------------------------------- #
 
 
+def test_service_account_without_namespace_exits_2(tmp_path, capsys):
+    source = write_dump(tmp_path / "rbac.yaml")
+    out = tmp_path / "remediated.yaml"
+    args = make_args(source, out)
+    args.namespace = None
+
+    code = remediate_command(args, client=FakeClient(FIXED))
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "ServiceAccount exige -n" in captured.err
+    assert not out.exists()
+
+
 def test_missing_llm_config_exits_2_without_calling_anything(tmp_path, capsys, monkeypatch):
     for name in (
         "PRIVPATH_LLM_BASE_URL",
@@ -291,6 +383,32 @@ def test_missing_llm_config_exits_2_without_calling_anything(tmp_path, capsys, m
     assert "PRIVPATH_LLM_API_KEY" in captured.err
     assert "PRIVPATH_LLM_MODEL" in captured.err
     assert not out.exists()
+
+
+def test_default_client_is_built_from_llm_config(tmp_path, capsys, monkeypatch):
+    import privpath.llm as llm
+
+    config = llm.LLMConfig(base_url="http://unused.local/v1", api_key="k", model="m")
+    built: dict = {}
+
+    class FakeLLMClient:
+        def __init__(self, received_config) -> None:
+            built["config"] = received_config
+
+        def chat(self, system, user):
+            return f"```yaml\n{FIXED}\n```"
+
+    monkeypatch.setattr(llm.LLMConfig, "from_env", classmethod(lambda cls: config))
+    monkeypatch.setattr(llm, "LLMClient", FakeLLMClient)
+
+    source = write_dump(tmp_path / "rbac.yaml")
+    out = tmp_path / "remediated.yaml"
+    code = remediate_command(make_args(source, out), client=None)
+
+    assert code == 0
+    assert built["config"] is config
+    assert out.exists()
+    capsys.readouterr()
 
 
 def test_never_overwrites_original_or_existing_output(tmp_path, capsys):

@@ -133,7 +133,8 @@ Proteções:
 - o arquivo final é sempre o YAML que passou nas validações **e** na
   reexecução — nunca um diff textual aplicado às cegas;
 - se as iterações acabarem sem convergir, o último estado tentado vai para
-  `<out>-last.yaml`, o relatório diz isso explicitamente e o exit é 1.
+  um arquivo irmão com sufixo `-last` (ex.: `remediated-last.yaml`), o
+  relatório diz isso explicitamente e o exit é 1.
 
 Exit codes: `0` convergiu e provou; `1` não convergiu (nada é gravado em
 `--out`); `2` falta de configuração do LLM (`PRIVPATH_LLM_BASE_URL`,

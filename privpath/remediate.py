@@ -15,7 +15,6 @@ em caso de não convergência, para ``<out>-last.yaml``.
 
 from __future__ import annotations
 
-import os
 import re
 import sys
 import tempfile
@@ -52,9 +51,11 @@ SUBJECT_ALIASES = {
 BINDING_KINDS = frozenset({ROLE_BINDING, CLUSTER_ROLE_BINDING})
 VERBOSE_KINDS = frozenset({ROLE, CLUSTER_ROLE})
 
-# Variáveis de ambiente lidas por LLMConfig.from_env() (outro módulo). A
-# presença de chave e modelo é o que distingue "configurado" de "sem config".
-_REQUIRED_ENV = ("PRIVPATH_LLM_API_KEY", "PRIVPATH_LLM_MODEL")
+# Mensagem única de configuração: o LLM precisa de chave e modelo.
+_CONFIG_MESSAGE = (
+    "configuração de LLM ausente: defina PRIVPATH_LLM_BASE_URL, "
+    "PRIVPATH_LLM_API_KEY e PRIVPATH_LLM_MODEL (ou injete um client com chat())."
+)
 
 
 class ChatClient(Protocol):
@@ -99,11 +100,13 @@ def parse_subject(raw: str, namespace: str | None) -> Subject:
         prefix, _, name = raw.partition(":")
         kind = SUBJECT_ALIASES.get(prefix.lower())
         if kind is None:
-            raise SystemExit(f"sujeito inválido: {raw!r}. Use user:, group: ou sa:")
+            raise ValueError(f"sujeito inválido: {raw!r}. Use user:, group: ou sa:")
     else:
         kind, name = SERVICE_ACCOUNT, raw
+    if not name:
+        raise ValueError(f"sujeito inválido: {raw!r}")
     if kind == SERVICE_ACCOUNT and not namespace:
-        raise SystemExit("ServiceAccount exige -n <namespace>")
+        raise ValueError("ServiceAccount exige -n <namespace>")
     return Subject(
         kind=kind,
         name=name,
@@ -307,7 +310,7 @@ def _analyze_text(
     """Grava o YAML num arquivo temporário, carrega e reanalisa o sujeito."""
     with tempfile.TemporaryDirectory(prefix="privpath-remediate-") as directory:
         candidate_path = Path(directory) / "candidate.yaml"
-        candidate_path.write_text(text, encoding="utf-8")
+        candidate_path.write_text(text, encoding="utf-8", newline="")
         catalog = load([str(candidate_path)])
         return analyze(catalog, subject, max_depth=max_depth)
 
@@ -462,11 +465,7 @@ def _last_path(out: Path) -> Path:
 
 
 def _write_text(path: Path, text: str) -> None:
-    path.write_text(text, encoding="utf-8")
-
-
-def _env_config_present() -> bool:
-    return all(os.environ.get(name, "").strip() for name in _REQUIRED_ENV)
+    path.write_text(text, encoding="utf-8", newline="")
 
 
 def _resolve_client(
@@ -475,12 +474,6 @@ def _resolve_client(
     """Usa o client injetado ou constrói o padrão via privpath.llm."""
     if client is not None:
         return client, None
-    if not _env_config_present():
-        return None, (
-            "configuração de LLM ausente: defina PRIVPATH_LLM_BASE_URL, "
-            "PRIVPATH_LLM_API_KEY e PRIVPATH_LLM_MODEL (ou injete um client "
-            "com chat())."
-        )
     try:
         from .llm import LLMClient, LLMConfig
     except ImportError as exc:  # pragma: no cover - módulo do outro agente
@@ -489,7 +482,15 @@ def _resolve_client(
             "ou injete um client com chat()."
         )
     try:
-        return LLMClient(LLMConfig.from_env()), None
+        config = LLMConfig.from_env()
+    except Exception as exc:  # pragma: no cover - validação do outro módulo
+        return None, f"{_CONFIG_MESSAGE} ({exc})"
+    api_key = str(getattr(config, "api_key", "") or "").strip()
+    model = str(getattr(config, "model", "") or "").strip()
+    if not api_key or not model:
+        return None, _CONFIG_MESSAGE
+    try:
+        return LLMClient(config), None
     except Exception as exc:  # pragma: no cover - validação do outro módulo
         return None, f"falha ao configurar o cliente LLM: {exc}"
 
@@ -510,10 +511,15 @@ def remediate_command(args, client: ChatClient | None = None) -> int:
         paths_arg = [str(paths_arg)]
     catalog = load([str(path) for path in paths_arg])
 
-    subject = parse_subject(
-        str(getattr(args, "subject", "")),
-        getattr(args, "namespace", None),
-    )
+    try:
+        subject = parse_subject(
+            str(getattr(args, "subject", "")),
+            getattr(args, "namespace", None),
+        )
+    except ValueError as exc:
+        print(f"erro: {exc}", file=sys.stderr)
+        return 2
+
     max_depth = int(getattr(args, "max_depth", 6) or 6)
     max_iterations = int(getattr(args, "max_iterations", 3) or 3)
     if max_iterations < 1:
@@ -573,7 +579,7 @@ def remediate_command(args, client: ChatClient | None = None) -> int:
             previous_reason=last_reason,
         )
         try:
-            response = client.chat(SYSTEM_PROMPT, user_prompt)
+            response = client.chat(system=SYSTEM_PROMPT, user=user_prompt)
         except Exception as exc:
             last_reason = f"erro do cliente LLM: {exc}"
             print(f"  falhou: {last_reason}")
@@ -609,6 +615,13 @@ def remediate_command(args, client: ChatClient | None = None) -> int:
             last_reason = f"yaml inválido: {exc}"
             print(f"  falhou: {last_reason}")
             continue
+        except Exception as exc:  # dump parseável, mas estruturalmente inválido
+            last_reason = (
+                "dump proposto não pôde ser analisado pelo motor: "
+                f"{type(exc).__name__}: {exc}"
+            )
+            print(f"  falhou: {last_reason}")
+            continue
 
         remaining = _paths_for_crown(new_paths, crown.key)
         if not remaining:
@@ -635,6 +648,8 @@ def remediate_command(args, client: ChatClient | None = None) -> int:
         _print_changes(_summarize_changes(current_docs, proposed_docs))
         current_text = candidate
         current_docs = proposed_docs
+        # A próxima iteração descreve os caminhos que AINDA existem no estado atual.
+        crown_paths = remaining
         last_reason = f"ainda há {len(remaining)} caminho(s) para {crown.key}"
 
     failure_text = last_attempt if last_attempt is not None else current_text
