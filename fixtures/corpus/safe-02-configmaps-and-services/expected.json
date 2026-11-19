@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "portal-reader-sa",
+  "subject_namespace": "portal",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "Leitura de configmaps, services e events; nenhuma credencial ou escrita."
+}

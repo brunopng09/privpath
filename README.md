@@ -99,16 +99,20 @@ tests/          23 testes de semântica, escopo, primitivos e busca
   cluster-wide. RoleBinding → apenas aquele namespace, mesmo apontando para um
   ClusterRole.
 - **`apiGroups: [""]` é o grupo core.** Curinga é só `"*"`. Recursos de RBAC
-  (`rolebindings`, `roles`, …) vivem em `rbac.authorization.k8s.io` — consultar
-  no grupo core faz o primitivo nunca disparar (foi um bug real encontrado aqui).
+  (`rolebindings`, `roles`, …) vivem em `rbac.authorization.k8s.io`;
+  workloads vivem em `apps`/`batch` — consultar no grupo errado faz o
+  primitivo **errar em silêncio** (dois bugs reais dessa família, corrigidos).
 - **Subrecurso não é recurso.** `create pods/exec` não implica `create pods`, e
   `pods/*` cobre `pods/exec`.
 - **`resourceNames` exige match exato.**
-- **Permissão de cluster-scope não é concedível por RoleBinding**
-  (`nodes`, `clusterroles`, `namespaces`…), então são filtradas ao rebobinar um
-  ClusterRole para um namespace.
+- **Recursos cluster-scoped exigem grant cluster-scoped** (`nodes`,
+  `clusterroles`, `namespaces`, `nodes/proxy`, …): RoleBinding não os concede,
+  e regras mistas são divididas — só a parte namespaced vale num namespace.
 - **Agregação resolvida em ponto fixo limitado** (5 passadas).
 - **Referência a role ausente vira warning**, não exceção (dump parcial é comum).
+- **P10 dispara pelos dois caminhos reais**: `nonResourceURLs /nodes/proxy` e
+  subrecurso `nodes/proxy` (como na ClusterRole `system:node-proxy`); o
+  subrecurso só vale cluster-wide.
 
 ## Limitações declaradas
 
@@ -117,12 +121,37 @@ tests/          23 testes de semântica, escopo, primitivos e busca
   o analisador reporta **capacidade de RBAC**, não execução garantida.
 - **P2 assume que existe workload rodando com a SA.** É a pior hipótese padrão da
   literatura; sem isso, `pods/exec` seria inofensivo.
+- **P6 é sobre-aproximação:** assume que `create rolebindings` permite ligar
+  qualquer role do namespace (no K8s real, permissões que você não tem exigem
+  `bind`). Escolha de pior caso — ver `decisoes.md` (D7).
+- **Dump parcial subestima caminhos** (D9): o motor só conhece SAs presentes em
+  bindings/workloads do dump.
 - Associação **User → Group** não é modelada (só bindings diretos em Group).
 - `resourceNames` não suporta wildcard.
 - Nenhuma leitura de estado em runtime: tudo vem do YAML.
 
-## Próximo passo (Fase 2)
+## Avaliação (Fase 2 — concluída)
 
-1. Corpus de cenários com gabarito: **seguros**, **1 salto**, **multi-salto**.
-2. Harness que imprime precisão, recall, taxa de falso positivo e tempo.
-3. Meta: cenários seguros com **zero** falso positivo, ou o motivo documentado.
+```
+python -m privpath eval fixtures\corpus
+```
+
+Corpus com 24 cenários (8 safe, 8 single-hop, 8 multi-hop), gabarito correto
+por construção (deriva das regras, nunca da saída do motor):
+
+```
+cenários   : 24
+precisão   : 1.000
+recall     : 1.000
+fp_rate    : 0.000 (0/8 cenários safe com path)
+tempo médio: ~3 ms por cenário
+```
+
+O `eval` também roda com `--json` (saída estruturada) e `--tolerant` (exit 0
+mesmo com falha, para CI informativo). Sem `--tolerant`, exit 1 se qualquer
+métrica cair — gate para mudanças futuras no motor.
+
+## Próximo passo (Fase 3)
+
+1. UI mínima: lista de caminhos + grafo clicável.
+2. Docker Compose + `make demo`.

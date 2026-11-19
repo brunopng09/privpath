@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "node-inventory-sa",
+  "subject_namespace": "ops",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "Leitura de nodes sem nodes/proxy; P10 nao se aplica."
+}

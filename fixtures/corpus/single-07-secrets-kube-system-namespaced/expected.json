@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "ks-auditor",
+  "subject_namespace": "kube-system",
+  "safe": false,
+  "expected_crowns": ["secrets:kube-system"],
+  "notes": "P1 namespaced em kube-system: leitura de secrets ja e o crown."
+}

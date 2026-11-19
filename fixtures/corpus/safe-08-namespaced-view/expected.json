@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "app-viewer",
+  "subject_namespace": "app",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "ClusterRole 'view' sem secrets ligada por RoleBinding; leitura namespaced inofensiva."
+}

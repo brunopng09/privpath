@@ -1,0 +1,27 @@
+# Cenário de 1 salto: create pods permite subir um pod privilegiado.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: pod-creator
+      namespace: batch
+    rules:
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: pod-creator-binding
+      namespace: batch
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: pod-creator
+    subjects:
+      - kind: ServiceAccount
+        name: ci-sa
+        namespace: batch

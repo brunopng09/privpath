@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "mon-reader",
+  "subject_namespace": "monitoring",
+  "safe": false,
+  "expected_crowns": ["node-access"],
+  "notes": "P1 -> P6: cluster-admin via RoleBinding em prod so vale em prod; node-access, sem secrets:kube-system (regra 9)."
+}

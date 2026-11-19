@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "token-reader",
+  "subject_namespace": "prod",
+  "safe": false,
+  "expected_crowns": ["node-access"],
+  "notes": "P1 -> P4: le secrets de prod, pega o token de deploy-bot e cria pod privilegiado."
+}

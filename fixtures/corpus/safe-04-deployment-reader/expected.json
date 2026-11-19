@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "web-reader-sa",
+  "subject_namespace": "web",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "Leitura de deployments, replicasets, pods e services; P5 exige create."
+}

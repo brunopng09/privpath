@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "impersonator",
+  "subject_namespace": "access",
+  "safe": false,
+  "expected_crowns": ["cluster-admin", "secrets:kube-system", "node-access"],
+  "notes": "P9 -> P0: impersona prod-admin, que tem ClusterRoleBinding para cluster-admin."
+}

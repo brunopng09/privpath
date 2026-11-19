@@ -50,6 +50,16 @@ WILDCARD_RULE = Rule(
 
 RBAC_API_GROUP = "rbac.authorization.k8s.io"
 
+# (recurso, apiGroup) dos workloads que o P5 pode criar. O grupo importa:
+# deployments/daemonsets/statefulsets vivem em "apps"; cronjobs/jobs em "batch".
+WORKLOAD_CREATORS = (
+    ("deployments", "apps"),
+    ("daemonsets", "apps"),
+    ("statefulsets", "apps"),
+    ("cronjobs", "batch"),
+    ("jobs", "batch"),
+)
+
 
 @dataclass(frozen=True)
 class Crown:
@@ -110,26 +120,69 @@ def allowed(
     api_group: str = "",
     resource_name: str | None = None,
 ) -> Grant | None:
-    """Primeiro grant que autoriza a ação (cluster-wide vale em qualquer ns)."""
+    """Primeiro grant que autoriza a ação (cluster-wide vale em qualquer ns).
+
+    Recursos cluster-scoped (nodes, clusterroles, namespaces, ...) só podem ser
+    autorizados por grants de escopo de cluster: uma RoleBinding nunca concede
+    acesso a eles, mesmo apontando para um ClusterRole que os contenha.
+    """
+    cluster_only = _is_cluster_scoped_resource(resource)
     for grant in grants:
-        if grant.scope != CLUSTER_SCOPE and grant.scope != namespace:
-            continue
+        if grant.scope != CLUSTER_SCOPE:
+            if grant.scope != namespace or cluster_only:
+                continue
         if grant.allows(verb, resource, api_group, resource_name):
             return grant
     return None
 
 
-def _is_cluster_only(rule: Rule) -> bool:
+def _is_cluster_scoped_resource(resource: str) -> bool:
+    head = resource.split("/", 1)[0]
+    return head in CLUSTER_SCOPED_RESOURCES
+
+
+def namespaced_rule(rule: Rule) -> Rule | None:
+    """Versão de uma regra válida dentro de um namespace; None se nada vale.
+
+    Regras com subrecurso de recurso cluster-scoped (ex.: ``nodes/proxy``)
+    também são consideradas cluster-scoped. Regras curinga são mantidas: a
+    parte namespaced vale, e ``allowed`` cuida da parte cluster-scoped.
+    """
     if rule.non_resource_urls:
-        return True
-    return bool(rule.resources) and all(r in CLUSTER_SCOPED_RESOURCES for r in rule.resources)
+        return None  # URLs não-recurso vivem no escopo do cluster
+    if not rule.resources:
+        return None
+    if WILDCARD in rule.resources:
+        return rule
+    namespaced = {
+        resource
+        for resource in rule.resources
+        if not _is_cluster_scoped_resource(resource)
+    }
+    if not namespaced:
+        return None
+    if len(namespaced) == len(rule.resources):
+        return rule
+    return Rule(
+        verbs=rule.verbs,
+        api_groups=rule.api_groups,
+        resources=frozenset(namespaced),
+        resource_names=rule.resource_names,
+    )
+
+
+def _is_cluster_only(rule: Rule) -> bool:
+    return namespaced_rule(rule) is None
 
 
 def _scoped_grants(role: Role, scope: str, why: str) -> list[Grant]:
     grants: list[Grant] = []
     for rule in role.rules:
-        if scope != CLUSTER_SCOPE and _is_cluster_only(rule):
-            continue
+        if scope != CLUSTER_SCOPE:
+            effective = namespaced_rule(rule)
+            if effective is None:
+                continue
+            rule = effective
         grants.append(
             Grant(
                 scope=scope,
@@ -208,20 +261,35 @@ def expand(catalog: Catalog, subject: Subject) -> Expansion:
                     elif role.namespace == namespace:
                         changed |= _merge(grants, _scoped_grants(role, namespace, why))
 
-            can_edit_roles = allowed(
-                list(grants.values()),
-                "update",
-                "roles",
-                namespace,
-                api_group=RBAC_API_GROUP,
-            ) or allowed(
-                list(grants.values()),
-                "patch",
-                "roles",
-                namespace,
-                api_group=RBAC_API_GROUP,
+            can_edit_roles = (
+                allowed(
+                    list(grants.values()),
+                    "update",
+                    "roles",
+                    namespace,
+                    api_group=RBAC_API_GROUP,
+                )
+                or allowed(
+                    list(grants.values()),
+                    "patch",
+                    "roles",
+                    namespace,
+                    api_group=RBAC_API_GROUP,
+                )
+                or allowed(
+                    list(grants.values()),
+                    "escalate",
+                    "roles",
+                    namespace,
+                    api_group=RBAC_API_GROUP,
+                )
             )
             if can_edit_roles:
+                trigger = (
+                    allowed(list(grants.values()), "update", "roles", namespace, api_group=RBAC_API_GROUP)
+                    or allowed(list(grants.values()), "patch", "roles", namespace, api_group=RBAC_API_GROUP)
+                )
+                primitive = "P8" if trigger else "P7"
                 changed |= _merge(
                     grants,
                     [
@@ -229,7 +297,7 @@ def expand(catalog: Catalog, subject: Subject) -> Expansion:
                             scope=namespace,
                             rule=WILDCARD_RULE,
                             role_label="(Role editável)",
-                            binding_label=f"[P8] pode editar Roles em {namespace}",
+                            binding_label=f"[{primitive}] pode editar/elevar Roles em {namespace}",
                         )
                     ],
                 )
@@ -293,12 +361,15 @@ def expand(catalog: Catalog, subject: Subject) -> Expansion:
                 Step("P1", f"lê secrets em kube-system ({verb})", "credenciais do control plane", grant.evidence),
             )
 
-    proxy = allowed(current, "get", "/nodes/proxy")
-    if proxy is not None:
+    proxy_url = allowed(current, "get", "/nodes/proxy")
+    proxy_sub = allowed(current, "get", "nodes/proxy")
+    if proxy_url is not None or proxy_sub is not None:
+        trigger = proxy_url or proxy_sub
+        how = "nonResourceURL /nodes/proxy" if proxy_url else "subrecurso nodes/proxy"
         _crownify(
             expansion,
             NODE_ACCESS,
-            Step("P10", "acessa nodes/proxy", "fala direto com a kubelet", proxy.evidence),
+            Step("P10", f"acessa kubelet ({how})", "fala direto com a kubelet", trigger.evidence),
         )
 
     # --- ganho de identidade --------------------------------------------
@@ -357,15 +428,15 @@ def expand(catalog: Catalog, subject: Subject) -> Expansion:
                 )
 
         pod_grant = allowed(current, "create", "pods", namespace)
-        workload_creators = [
-            resource
-            for resource in ("deployments", "daemonsets", "statefulsets", "cronjobs", "jobs")
-            if allowed(current, "create", resource, namespace)
+        workload_creator_grants = [
+            allowed(current, "create", resource, namespace, api_group=api_group)
+            for resource, api_group in WORKLOAD_CREATORS
         ]
-        if pod_grant is not None or workload_creators:
-            evidence = pod_grant.evidence if pod_grant else allowed(
-                current, "create", workload_creators[0], namespace
-            ).evidence
+        workload_creator_grants = [
+            grant for grant in workload_creator_grants if grant is not None
+        ]
+        if pod_grant is not None or workload_creator_grants:
+            evidence = (pod_grant or workload_creator_grants[0]).evidence
             primitive = "P4" if pod_grant else "P5"
             for sa_name in catalog.service_accounts_in(namespace):
                 target = Subject(kind=SERVICE_ACCOUNT, name=sa_name, namespace=namespace)

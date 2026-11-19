@@ -1,0 +1,87 @@
+# P1 -> P6: RoleBinding de cluster-admin em prod vale SO em prod (regra 9).
+# Portanto entrega node-access (criar pods em prod), mas nao os secrets de kube-system.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: cluster-admin
+    rules:
+      - apiGroups: ["*"]
+        resources: ["*"]
+        verbs: ["*"]
+      - nonResourceURLs: ["*"]
+        verbs: ["*"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: secret-reader
+      namespace: monitoring
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: secret-reader-binding
+      namespace: monitoring
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: secret-reader
+    subjects:
+      - kind: ServiceAccount
+        name: mon-reader
+        namespace: monitoring
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: configmap-reader
+      namespace: monitoring
+    rules:
+      - apiGroups: [""]
+        resources: ["configmaps"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: ns-admin-profile
+      namespace: monitoring
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: configmap-reader
+    subjects:
+      - kind: ServiceAccount
+        name: ns-admin
+        namespace: monitoring
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: rolebinding-creator
+      namespace: prod
+    rules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        resources: ["rolebindings"]
+        verbs: ["create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: rolebinding-creator-binding
+      namespace: prod
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: rolebinding-creator
+    subjects:
+      - kind: ServiceAccount
+        name: ns-admin
+        namespace: monitoring

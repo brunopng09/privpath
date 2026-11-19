@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections import defaultdict
 
 from . import __version__
 from .catalog import Catalog
 from .engine import analyze
+from .eval import evaluate
 from .model import CLUSTER_SCOPE, GROUP, SERVICE_ACCOUNT, USER, Subject
 from .parser import load
 from .report import format_path, format_summary
@@ -123,7 +125,8 @@ def cmd_can(args: argparse.Namespace) -> int:
     if grants:
         print(f"PERMITIDO: {subject} pode {action}")
         for grant in grants:
-            print(f"  via {grant.evidence} ({grant.scope_label})")
+            scope_note = " (cluster-wide)" if grant.scope == CLUSTER_SCOPE else ""
+            print(f"  via {grant.evidence}{scope_note}")
         return 0
     print(f"NEGADO: {subject} não pode {action}")
     return 1
@@ -155,6 +158,45 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     print(format_summary(results))
     warn(catalog)
     return 1 if args.fail_on_find else 0
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    report = evaluate(args.paths)
+    if args.json:
+        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+        return report.exit_code(args.tolerant)
+
+    rows = [
+        [
+            result.scenario.name,
+            result.status,
+            ", ".join(result.expected_crowns) or "-",
+            ", ".join(result.found_crowns) or "-",
+            f"{result.duration_seconds * 1000:.1f} ms",
+        ]
+        for result in report.results
+    ]
+    print_table(rows, ["cenário", "status", "esperado", "encontrado", "tempo"])
+    print()
+    for result in report.results:
+        for message in result.warnings:
+            print(f"aviso ({result.scenario.name}): {message}", file=sys.stderr)
+
+    counts = report.status_counts()
+    print(f"cenários   : {len(report.results)}")
+    print(f"precisão   : {report.precision:.3f}")
+    print(f"recall     : {report.recall:.3f}")
+    print(
+        f"fp_rate    : {report.fp_rate:.3f} "
+        f"({report.safe_with_findings}/{report.safe_scenarios} cenário(s) safe com path)"
+    )
+    print(f"tempo médio: {report.avg_seconds * 1000:.1f} ms")
+    print(
+        "status     : "
+        + ", ".join(f"{status}={count}" for status, count in counts.items())
+    )
+    print(f"resultado  : {'OK' if report.passed else 'FALHOU'}")
+    return report.exit_code(args.tolerant)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -206,6 +248,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="sai com código 1 se encontrar caminho (útil em CI)",
     )
     p_analyze.set_defaults(func=cmd_analyze)
+
+    p_eval = sub.add_parser(
+        "eval", help="avalia o motor contra um corpus de cenários rotulados"
+    )
+    add_paths(p_eval)
+    p_eval.add_argument(
+        "--tolerant",
+        action="store_true",
+        help="sai com código 0 mesmo quando o corpus falha (CI informativo)",
+    )
+    p_eval.add_argument("--json", action="store_true", help="imprime o resultado em JSON")
+    p_eval.set_defaults(func=cmd_eval)
 
     return parser
 

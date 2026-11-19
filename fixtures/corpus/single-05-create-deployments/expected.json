@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "deployer",
+  "subject_namespace": "web",
+  "safe": false,
+  "expected_crowns": ["node-access"],
+  "notes": "P5 direto: create deployments em apps permite workload privilegiado no no."
+}

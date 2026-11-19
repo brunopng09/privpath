@@ -1,0 +1,75 @@
+# P1 -> P8: editar Roles em dev vira curinga namespaced, suficiente para criar pods.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: secret-reader
+      namespace: logging
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: secret-reader-binding
+      namespace: logging
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: secret-reader
+    subjects:
+      - kind: ServiceAccount
+        name: log-reader
+        namespace: logging
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: configmap-reader
+      namespace: logging
+    rules:
+      - apiGroups: [""]
+        resources: ["configmaps"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: role-editor-profile
+      namespace: logging
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: configmap-reader
+    subjects:
+      - kind: ServiceAccount
+        name: role-editor
+        namespace: logging
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: role-writer
+      namespace: dev
+    rules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        resources: ["roles"]
+        verbs: ["update", "patch"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: role-writer-binding
+      namespace: dev
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: role-writer
+    subjects:
+      - kind: ServiceAccount
+        name: role-editor
+        namespace: logging

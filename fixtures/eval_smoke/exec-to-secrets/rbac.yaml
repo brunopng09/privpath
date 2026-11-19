@@ -1,0 +1,68 @@
+# Cenário de 2 saltos: pods/exec no workload de uma SA que lê secrets.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: pod-exec
+      namespace: backend
+    rules:
+      - apiGroups: [""]
+        resources: ["pods/exec"]
+        verbs: ["create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: pod-exec-binding
+      namespace: backend
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: pod-exec
+    subjects:
+      - kind: ServiceAccount
+        name: dev-sa
+        namespace: backend
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: secret-reader
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: payments-admin-secrets
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: secret-reader
+    subjects:
+      - kind: ServiceAccount
+        name: payments-admin
+        namespace: backend
+
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: payments-api
+      namespace: backend
+    spec:
+      selector:
+        matchLabels:
+          app: payments-api
+      template:
+        metadata:
+          labels:
+            app: payments-api
+        spec:
+          serviceAccountName: payments-admin
+          containers:
+            - name: api
+              image: example/payments:1.0

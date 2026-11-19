@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "kubelet-sa",
+  "subject_namespace": "infra",
+  "safe": false,
+  "expected_crowns": ["node-access"],
+  "notes": "P10 direto: nonResourceURL /nodes/proxy com get alcanca a kubelet."
+}

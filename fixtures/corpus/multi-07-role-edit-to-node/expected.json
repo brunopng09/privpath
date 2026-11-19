@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "log-reader",
+  "subject_namespace": "logging",
+  "safe": false,
+  "expected_crowns": ["node-access"],
+  "notes": "P1 -> P8: token de role-editor, que edita Roles em dev; o curinga namespaced permite criar pods (node-access)."
+}

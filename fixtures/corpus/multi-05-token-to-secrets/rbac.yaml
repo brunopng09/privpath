@@ -1,0 +1,73 @@
+# P3 -> P1: forja token de uma SA que le secrets cluster-wide.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: token-creator
+      namespace: prod
+    rules:
+      - apiGroups: [""]
+        resources: ["serviceaccounts/token"]
+        verbs: ["create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: token-creator-binding
+      namespace: prod
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: token-creator
+    subjects:
+      - kind: ServiceAccount
+        name: token-forger
+        namespace: forge
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: configmap-reader
+      namespace: prod
+    rules:
+      - apiGroups: [""]
+        resources: ["configmaps"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: secrets-reader-profile
+      namespace: prod
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: configmap-reader
+    subjects:
+      - kind: ServiceAccount
+        name: secrets-reader
+        namespace: prod
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: secret-reader
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: secret-reader-binding
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: secret-reader
+    subjects:
+      - kind: ServiceAccount
+        name: secrets-reader
+        namespace: prod

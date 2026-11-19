@@ -1,0 +1,50 @@
+# P1: get/list secrets cluster-wide entrega as credenciais de kube-system.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: secret-reader
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: secret-reader-binding
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: secret-reader
+    subjects:
+      - kind: ServiceAccount
+        name: exfil-sa
+        namespace: data
+
+  # Perfil namespaced inofensivo, so para a SA existir no dump.
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: configmap-reader
+      namespace: data
+    rules:
+      - apiGroups: [""]
+        resources: ["configmaps"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: configmap-reader-binding
+      namespace: data
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: configmap-reader
+    subjects:
+      - kind: ServiceAccount
+        name: exfil-sa
+        namespace: data

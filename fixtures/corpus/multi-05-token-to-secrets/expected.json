@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "token-forger",
+  "subject_namespace": "forge",
+  "safe": false,
+  "expected_crowns": ["secrets:kube-system"],
+  "notes": "P3 -> P1: create serviceaccounts/token forja o token de secrets-reader, que le secrets cluster-wide."
+}

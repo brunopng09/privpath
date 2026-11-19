@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "shop-reader",
+  "subject_namespace": "shop",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "Leitura de pods em um namespace; nenhum primitivo P1..P10 se aplica."
+}

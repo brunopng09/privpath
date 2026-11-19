@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "debug-sa",
+  "subject_namespace": "backend",
+  "safe": false,
+  "expected_crowns": ["secrets:kube-system"],
+  "notes": "P2 -> P1: pods/exec no deployment roda como payments-sa, que le secrets cluster-wide."
+}

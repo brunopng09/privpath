@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "role-editor-sa",
+  "subject_namespace": "ci",
+  "safe": false,
+  "expected_crowns": ["cluster-admin", "secrets:kube-system", "node-access"],
+  "notes": "P8 direto: editar ClusterRoles vira curinga cluster-wide (tres crowns)."
+}

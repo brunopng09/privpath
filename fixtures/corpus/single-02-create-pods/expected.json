@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "builder",
+  "subject_namespace": "build",
+  "safe": false,
+  "expected_crowns": ["node-access"],
+  "notes": "P4 direto: create pods em build permite pod privilegiado/hostPath no no."
+}

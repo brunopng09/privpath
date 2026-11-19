@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "dev-sa",
+  "subject_namespace": "backend",
+  "safe": false,
+  "expected_crowns": ["secrets:kube-system"],
+  "notes": "pods/exec no Deployment payments-api dá a SA payments-admin, que lê secrets cluster-wide (P2 -> P1)."
+}

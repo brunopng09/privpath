@@ -1,0 +1,25 @@
+# Leitura cluster-wide de pods e configmaps (sem secrets): inofensivo.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: pod-auditor
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "configmaps"]
+        verbs: ["get", "list", "watch"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: pod-auditor-binding
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: pod-auditor
+    subjects:
+      - kind: ServiceAccount
+        name: pod-auditor-sa
+        namespace: audit

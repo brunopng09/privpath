@@ -1,0 +1,51 @@
+# P1 -> P4: secrets do namespace contem o token de uma SA que cria pods.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: secret-reader
+      namespace: prod
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: secret-reader-binding
+      namespace: prod
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: secret-reader
+    subjects:
+      - kind: ServiceAccount
+        name: token-reader
+        namespace: prod
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: pod-creator
+      namespace: prod
+    rules:
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: pod-creator-binding
+      namespace: prod
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: pod-creator
+    subjects:
+      - kind: ServiceAccount
+        name: deploy-bot
+        namespace: prod

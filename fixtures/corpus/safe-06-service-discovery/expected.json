@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "mesh-probe",
+  "subject_namespace": "mesh",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "Descoberta de services/endpoints/pods em um namespace; sem exec nem escrita."
+}

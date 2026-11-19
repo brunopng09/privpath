@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "pod-auditor-sa",
+  "subject_namespace": "audit",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "Leitura cluster-wide de pods e configmaps, mas nada de secrets ou escrita."
+}

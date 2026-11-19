@@ -1,0 +1,27 @@
+# P5: criar Deployments (grupo apps) tambem permite um pod privilegiado.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: deployment-manager
+      namespace: web
+    rules:
+      - apiGroups: ["apps"]
+        resources: ["deployments"]
+        verbs: ["create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: deployment-manager-binding
+      namespace: web
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: deployment-manager
+    subjects:
+      - kind: ServiceAccount
+        name: deployer
+        namespace: web

@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "exfil-sa",
+  "subject_namespace": "data",
+  "safe": false,
+  "expected_crowns": ["secrets:kube-system"],
+  "notes": "P1 direto: get/list secrets cluster-wide inclui kube-system."
+}

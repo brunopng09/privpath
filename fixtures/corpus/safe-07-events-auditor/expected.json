@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "event-auditor-sa",
+  "subject_namespace": "observability",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "Leitura cluster-wide de events; nenhum primitivo de escalada."
+}

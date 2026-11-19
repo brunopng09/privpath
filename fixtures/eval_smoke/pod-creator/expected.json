@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "ci-sa",
+  "subject_namespace": "batch",
+  "safe": false,
+  "expected_crowns": ["node-access"],
+  "notes": "create pods (P4) permite pod privilegiado/hostPath e portanto acesso ao nó."
+}

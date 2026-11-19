@@ -1,0 +1,24 @@
+# P10: get em /nodes/proxy fala direto com a kubelet.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: kubelet-proxy
+    rules:
+      - nonResourceURLs: ["/nodes/proxy"]
+        verbs: ["get"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: kubelet-proxy-binding
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: kubelet-proxy
+    subjects:
+      - kind: ServiceAccount
+        name: kubelet-sa
+        namespace: infra

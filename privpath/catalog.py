@@ -153,7 +153,15 @@ class Catalog:
     # ------------------------------------------------------------------ grants
 
     def grants_for(self, subject: Subject) -> list[Grant]:
-        """Permissões efetivas do sujeito, com evidência de onde vêm."""
+        """Permissões efetivas do sujeito, com evidência de onde vêm.
+
+        Quando uma RoleBinding referencia um ClusterRole, as permissões valem
+        apenas no namespace do binding — regras cluster-scoped (nodes,
+        clusterroles, URLs não-recurso, ...) são restringidas para a parte
+        namespaced, como o Kubernetes efetiva.
+        """
+        from .primitives import namespaced_rule
+
         grants: list[Grant] = []
         for binding in self.bindings:
             if not any(declared.matches(subject) for declared in binding.subjects):
@@ -163,6 +171,11 @@ class Catalog:
                 continue
             scope = CLUSTER_SCOPE if binding.is_cluster_binding else (binding.namespace or "")
             for rule in role.rules:
+                if scope != CLUSTER_SCOPE and role.is_cluster_role:
+                    effective = namespaced_rule(rule)
+                    if effective is None:
+                        continue
+                    rule = effective
                 grants.append(
                     Grant(
                         scope=scope,

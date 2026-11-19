@@ -1,0 +1,27 @@
+# P4: criar pods permite montar hostPath/privileged e alcancar o no.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: pod-creator
+      namespace: build
+    rules:
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["create"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: pod-creator-binding
+      namespace: build
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: pod-creator
+    subjects:
+      - kind: ServiceAccount
+        name: builder
+        namespace: build

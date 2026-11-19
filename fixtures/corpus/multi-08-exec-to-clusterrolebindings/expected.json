@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "debug-sa",
+  "subject_namespace": "ci",
+  "safe": false,
+  "expected_crowns": ["cluster-admin", "secrets:kube-system", "node-access"],
+  "notes": "P2 -> P6: exec no ci-runner; a SA do pod cria ClusterRoleBindings e liga cluster-admin cluster-wide."
+}

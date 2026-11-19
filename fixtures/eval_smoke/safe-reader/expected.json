@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "app-sa",
+  "subject_namespace": "app",
+  "safe": true,
+  "expected_crowns": [],
+  "notes": "SA só lê pods/configmaps/services no próprio namespace; nenhum primitivo se aplica."
+}

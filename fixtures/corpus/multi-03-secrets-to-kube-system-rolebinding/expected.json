@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "automation-reader",
+  "subject_namespace": "automation",
+  "safe": false,
+  "expected_crowns": ["secrets:kube-system", "node-access"],
+  "notes": "P1 -> P6: token de binding-admin; RoleBinding de cluster-admin em kube-system da secrets:kube-system + node-access, nao cluster-admin (regra 9)."
+}

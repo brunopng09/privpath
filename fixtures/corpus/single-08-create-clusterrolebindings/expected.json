@@ -1,0 +1,8 @@
+{
+  "subject_kind": "ServiceAccount",
+  "subject_name": "rbac-bot",
+  "subject_namespace": "ci",
+  "safe": false,
+  "expected_crowns": ["cluster-admin", "secrets:kube-system", "node-access"],
+  "notes": "P6 direto: create clusterrolebindings liga cluster-admin cluster-wide."
+}

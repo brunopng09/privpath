@@ -1,0 +1,27 @@
+# P1 namespaced: uma RoleBinding em kube-system ja entrega kube-system.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: ks-secret-reader
+      namespace: kube-system
+    rules:
+      - apiGroups: [""]
+        resources: ["secrets"]
+        verbs: ["get", "list"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: ks-secret-reader-binding
+      namespace: kube-system
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: ks-secret-reader
+    subjects:
+      - kind: ServiceAccount
+        name: ks-auditor
+        namespace: kube-system
