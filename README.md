@@ -60,6 +60,90 @@ kubectl get clusterroles,roles,clusterrolebindings,rolebindings -A -o yaml > rba
 kubectl get pods,deployments,statefulsets,daemonsets,cronjobs -A -o yaml > workloads.yaml
 ```
 
+## Configuração do LLM
+
+O subcomando `explain` usa um endpoint compatível com a API OpenAI. A
+configuração vem do ambiente:
+
+| variável | obrigatória | descrição |
+|---|---|---|
+| `PRIVPATH_LLM_BASE_URL` | não | raiz da API; default `https://api.openai.com/v1` |
+| `PRIVPATH_LLM_API_KEY` | sim | chave enviada como `Authorization: Bearer ...` |
+| `PRIVPATH_LLM_MODEL` | sim | nome do modelo enviado no campo `model` |
+
+Exemplo de `.env` (o projeto não carrega `.env` automaticamente; exporte as
+variáveis no shell ou no CI):
+
+```dotenv
+PRIVPATH_LLM_BASE_URL=https://api.openai.com/v1
+PRIVPATH_LLM_API_KEY=sk-...
+PRIVPATH_LLM_MODEL=gpt-4o-mini
+```
+
+PowerShell:
+
+```powershell
+$env:PRIVPATH_LLM_BASE_URL = "https://api.openai.com/v1"
+$env:PRIVPATH_LLM_API_KEY  = "sk-..."
+$env:PRIVPATH_LLM_MODEL    = "gpt-4o-mini"
+.\.venv\Scripts\python.exe -m privpath explain fixtures\lab -s sa:ci-runner -n backend
+```
+
+Sem `PRIVPATH_LLM_API_KEY` ou `PRIVPATH_LLM_MODEL`, o comando sai com código 2
+e uma mensagem de configuração clara, sem tentar acesso à rede.
+
+**Princípio: o LLM nunca decide.** Ele apenas redige a explicação. O código
+fatia a resposta em frases e exige que cada uma cite um passo existente do
+caminho no formato `[passo N]`; frases sem âncora válida são marcadas como
+descartadas e entram negativamente na métrica `groundedness` (válidas / total).
+O LLM não altera o resultado do motor de análise.
+
+## Remediação verificada
+
+```powershell
+.\.venv\Scripts\python.exe -m privpath remediate fixtures\lab -s sa:ci-runner -n backend -o remediated.yaml
+```
+
+O comando usa o sujeito informado, escolhe o **menor caminho** de escalada e
+mira o crown jewel desse caminho: **todos** os caminhos para aquele crown
+precisam sumir, não apenas o menor.
+
+Loop (no máximo 3 iterações, ajustável com `--max-iterations`):
+
+1. **Propõe** — o LLM recebe o dump YAML **inteiro** mais o caminho (passos e
+   evidências) e devolve o dump inteiro corrigido em um bloco ` ```yaml `. A
+   instrução é remover/apertar só as permissões que causam o caminho e manter
+   todos os demais objetos, namespaces e subjects.
+2. **Valida antes de reexecutar** — o YAML precisa parsear; o multiset de
+   `(kind, namespace, name)` tem que ser idêntico ao original (o fix remove
+   permissões, **não** objetos); e o sujeito-alvo continua presente como
+   `subject` de algum binding.
+3. **Reexecuta** — o YAML proposto é gravado em arquivo temporário, carregado
+   pelo mesmo `parser.load` e analisado pelo mesmo motor BFS, para o mesmo
+   sujeito.
+4. **Prova** — só há convergência quando a análise reexecutada devolve **0
+   caminhos** para o crown alvo. Aí o `--out` é gravado e o relatório imprime
+   `análise reexecutada: 0 caminhos para <crown>`. Se ainda houver caminho, a
+   proposta vira o novo ponto de partida da próxima iteração.
+
+Proteções:
+
+- o dump original **nunca** é sobrescrito; se o `--out` já existir, o comando
+  recusa com mensagem clara (não existe `--force`);
+- o arquivo final é sempre o YAML que passou nas validações **e** na
+  reexecução — nunca um diff textual aplicado às cegas;
+- se as iterações acabarem sem convergir, o último estado tentado vai para
+  `<out>-last.yaml`, o relatório diz isso explicitamente e o exit é 1.
+
+Exit codes: `0` convergiu e provou; `1` não convergiu (nada é gravado em
+`--out`); `2` falta de configuração do LLM (`PRIVPATH_LLM_BASE_URL`,
+`PRIVPATH_LLM_API_KEY`, `PRIVPATH_LLM_MODEL`) ou recusa de sobrescrita.
+
+Limite honesto: o loop tem 3 tentativas por padrão. O LLM pode corrigir o
+caminho pedido e **criar outro** caminho para o mesmo crown; é por isso que a
+reexecução do motor, e não a resposta do LLM, decide o sucesso. Crowns
+diferentes do escolhido não são remediados nem verificados nesta execução.
+
 ## Estrutura
 
 ```
