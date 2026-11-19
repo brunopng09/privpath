@@ -213,6 +213,24 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_explain(args: argparse.Namespace) -> int:
+    try:
+        from .explain import explain_command
+    except ImportError as exc:  # pragma: no cover - explain ainda não implementado
+        print(f"erro: explicação por LLM indisponível ({exc})", file=sys.stderr)
+        return 2
+    return explain_command(args)
+
+
+def cmd_remediate(args: argparse.Namespace) -> int:
+    try:
+        from .remediate import remediate_command
+    except ImportError as exc:  # pragma: no cover - remediate ainda não implementado
+        print(f"erro: remediação por LLM indisponível ({exc})", file=sys.stderr)
+        return 2
+    return remediate_command(args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="privpath",
@@ -287,6 +305,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--host", default="127.0.0.1", help="bind (default 127.0.0.1)")
     p_serve.add_argument("--port", type=int, default=8000, help="porta (default 8000)")
     p_serve.set_defaults(func=cmd_serve)
+
+    p_explain = sub.add_parser(
+        "explain", help="explica um caminho de escalada com LLM ancorado por passo"
+    )
+    add_paths(p_explain)
+    p_explain.add_argument("-s", "--subject", required=True, help="sujeito a explicar")
+    p_explain.add_argument("-n", "--namespace", help="namespace do ServiceAccount")
+    p_explain.set_defaults(func=cmd_explain)
+
+    p_remediate = sub.add_parser(
+        "remediate", help="propõe e VERIFICA correção do RBAC para eliminar o caminho"
+    )
+    add_paths(p_remediate)
+    p_remediate.add_argument("-s", "--subject", required=True, help="sujeito a remediar")
+    p_remediate.add_argument("-n", "--namespace", help="namespace do ServiceAccount")
+    p_remediate.add_argument("--max-iterations", type=int, default=3)
+    p_remediate.add_argument(
+        "-o", "--out", default="remediated.yaml", help="arquivo de saída do YAML corrigido"
+    )
+    p_remediate.set_defaults(func=cmd_remediate)
 
     return parser
 
