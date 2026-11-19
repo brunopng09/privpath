@@ -231,6 +231,15 @@ def cmd_remediate(args: argparse.Namespace) -> int:
     return remediate_command(args)
 
 
+def cmd_judge(args: argparse.Namespace) -> int:
+    try:
+        from .jev_judge import judge_command
+    except ImportError as exc:  # pragma: no cover - judge ainda não implementado
+        print(f"erro: juiz Jev indisponível ({exc})", file=sys.stderr)
+        return 2
+    return judge_command(args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="privpath",
@@ -325,6 +334,18 @@ def build_parser() -> argparse.ArgumentParser:
         "-o", "--out", default="remediated.yaml", help="arquivo de saída do YAML corrigido"
     )
     p_remediate.set_defaults(func=cmd_remediate)
+
+    p_judge = sub.add_parser(
+        "judge", help="avalia frases da explicação com Jev (juiz semântico) e valida ancoragem"
+    )
+    add_paths(p_judge)
+    p_judge.add_argument("-s", "--subject", required=True, help="sujeito a explicar e julgar")
+    p_judge.add_argument("-n", "--namespace", help="namespace do ServiceAccount")
+    p_judge.add_argument(
+        "--yes", type=float, default=0.7, help="threshold de sim (default 0.7)"
+    )
+    p_judge.add_argument("--no", type=float, default=0.3, help="threshold de não (default 0.3)")
+    p_judge.set_defaults(func=cmd_judge)
 
     return parser
 
