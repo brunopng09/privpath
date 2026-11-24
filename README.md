@@ -1,5 +1,7 @@
 # PrivPath
 
+[![CI](https://github.com/brunopng09/privpath/actions/workflows/ci.yml/badge.svg)](https://github.com/brunopng09/privpath/actions/workflows/ci.yml)
+
 Analisador de **caminhos de escalada de privilégio em Kubernetes RBAC**.
 
 Recebe um dump de RBAC (`kubectl get ... -o yaml`), monta o grafo de permissões
@@ -88,22 +90,29 @@ configuração vem do ambiente:
 | `PRIVPATH_LLM_API_KEY` | sim | chave enviada como `Authorization: Bearer ...` |
 | `PRIVPATH_LLM_MODEL` | sim | nome do modelo enviado no campo `model` |
 
-Exemplo de `.env` (o projeto não carrega `.env` automaticamente; exporte as
-variáveis no shell ou no CI):
+Exemplo de `.env` com **DeepSeek** (compatível com a API OpenAI — é só apontar
+a base URL; copie `.env.example`):
 
 ```dotenv
-PRIVPATH_LLM_BASE_URL=https://api.openai.com/v1
+PRIVPATH_LLM_BASE_URL=https://api.deepseek.com/v1
 PRIVPATH_LLM_API_KEY=sk-...
-PRIVPATH_LLM_MODEL=gpt-4o-mini
+PRIVPATH_LLM_MODEL=deepseek-chat
 ```
 
 PowerShell:
 
 ```powershell
-$env:PRIVPATH_LLM_BASE_URL = "https://api.openai.com/v1"
+$env:PRIVPATH_LLM_BASE_URL = "https://api.deepseek.com/v1"
 $env:PRIVPATH_LLM_API_KEY  = "sk-..."
-$env:PRIVPATH_LLM_MODEL    = "gpt-4o-mini"
+$env:PRIVPATH_LLM_MODEL    = "deepseek-chat"
 .\.venv\Scripts\python.exe -m privpath explain fixtures\lab -s sa:ci-runner -n backend
+```
+
+Smoke completo do pipeline de IA com API real (explain → remediate → prova
+por reexecução), lendo o `.env`:
+
+```powershell
+.\scripts\smoke-llm.ps1
 ```
 
 Sem `PRIVPATH_LLM_API_KEY` ou `PRIVPATH_LLM_MODEL`, o comando sai com código 2
