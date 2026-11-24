@@ -171,6 +171,58 @@ caminho pedido e **criar outro** caminho para o mesmo crown; é por isso que a
 reexecução do motor, e não a resposta do LLM, decide o sucesso. Crowns
 diferentes do escolhido não são remediados nem verificados nesta execução.
 
+## Resiliência
+
+O pipeline de IA trata a API como uma dependência externa que pode falhar. A
+regra é **degradar de forma honesta**: falha de API nunca vira sucesso, nunca
+vira explicação inventada e nunca apaga o progresso que o motor determinístico
+já provou.
+
+### Retry e backoff
+
+`privpath/llm.py` repete a chamada **somente** quando a falha é transitória:
+
+| resposta | retry? | espera antes da próxima tentativa |
+|---|---|---|
+| HTTP 429 (rate limit) e 5xx | sim, até 2 retries | `Retry-After` se presente e ≤ 30s; senão backoff de 1s, depois 4s, com jitter ≤ 250ms |
+| demais 4xx (400, 401, 403, 404, …) | não | — |
+| timeout ou falha de transporte (`httpx.HTTPError`) | não | — |
+
+Autenticação e validação não melhoram com repetição; rede fora e timeout
+indicam falha real, não instabilidade momentânea do servidor. O retry é
+silencioso e não altera a saída dos comandos. `Retry-After` acima de 30s é
+considerado irrazoável e substituído pelo backoff normal (o comando não fica
+preso a uma espera arbitrária da API).
+
+### Falha por comando
+
+- **`explain`** — o caminho é encontrado pelo motor **antes** do LLM. Se a API
+  falhar depois de configurada, o comando imprime o caminho completo
+  (`format_path`), reporta o erro no `stderr` e sai com **3**. Nada de
+  explicação parcial é impresso como se fosse completa.
+- **`remediate`** — falha de API numa iteração é registrada como
+  `iteração N falhou: <erro>` e **não** descarta o último YAML já validado. Se
+  ainda houver orçamento de iterações, o loop tenta a próxima. Sem nenhuma
+  proposta YAML utilizável, nada é gravado em `-last` (não existe "último
+  estado" do LLM) e o exit é **1**; com propostas mas sem convergência, o
+  `-last` contém a última proposta e o exit também é **1**. Sucesso continua
+  exigindo `0 caminhos` na reexecução do motor — nunca é fabricado.
+- **`judge`** — mantém o comportamento existente: falha de transporte do LLM ou
+  do Jev é erro de execução (exit 2), sem julgamento parcial.
+
+### Exit codes
+
+| código | significado |
+|---|---|
+| `0` | sucesso: análise/explicação produzida, remediação convergiu e foi provada, ou nenhum caminho encontrado |
+| `1` | resultado negativo honesto: caminho encontrado com `--fail-on-find`, ação negada no `can`, `eval` abaixo do gate, ou remediação sem convergência comprovada |
+| `2` | erro de uso, arquivo ou configuração (inclusive LLM/Jev não configurados); nenhuma chamada de rede é tentada por falta de configuração |
+| `3` | LLM **configurado**, mas indisponível durante o `explain`; o caminho determinístico já foi impresso e a explicação não foi produzida |
+
+**Princípio:** falha de API degrada honestamente. O motor determinístico
+continua sendo a fonte da verdade; a ausência do LLM reduz a saída, não a
+inventa.
+
 ## Juiz semântico (Jev)
 
 O subcomando `judge` acrescenta uma segunda conferência à explicação: além da
@@ -331,7 +383,25 @@ tempo médio: ~3 ms por cenário
 
 O `eval` também roda com `--json` (saída estruturada) e `--tolerant` (exit 0
 mesmo com falha, para CI informativo). Sem `--tolerant`, exit 1 se qualquer
-métrica cair — gate para mudanças futuras no motor.
+métrica cair — gate para mudanças futuras no motor (rodado no CI a cada push).
+
+## Resultados reais do pipeline de IA (`deepseek-chat`)
+
+Smoke executado com a API real do DeepSeek (`temperature=0`), em
+2026-11-24 — detalhes completos em `docs/resultados-smoke.md`:
+
+| Métrica | Valor |
+|---|---|
+| Explain — groundedness | **1.000** (16/16 frases ancoradas, 5/5 sujeitos com caminho) |
+| Remediação — convergência | **3/3 execuções, todas na 1ª iteração** |
+| Prova por reexecução | 3/3 — motor confirma 0 caminhos no YAML corrigido |
+| Determinismo | variação com `--max-iterations 1` produziu YAML byte a byte idêntico (MD5 igual) |
+| Correções | cirúrgicas: `create→get` em rolebinding; remoção de `secrets` e `pods/exec` preservando o resto |
+
+Leitura honesta: a amostra é pequena e os caminhos são curtos (1–2 saltos);
+o groundedness 1.000 mede **disciplina de citação** (a âncora existe e está no
+intervalo), não correção semântica — essa camada é o trabalho do juiz Jev
+(seção abaixo). Nenhum erro de API, timeout ou recusa durante o smoke.
 
 ## Avaliação do juiz (agreement)
 

@@ -14,7 +14,7 @@ import sys
 from dataclasses import dataclass
 
 from .engine import EscalationPath, analyze
-from .llm import LLMClient, LLMConfig, LLMError
+from .llm import LLMClient, LLMConfig, LLMConfigError, LLMError
 from .model import GROUP, SERVICE_ACCOUNT, USER, Subject
 from .parser import load
 from .report import format_path
@@ -34,6 +34,19 @@ BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 SENTENCE_BOUNDARY_RE = re.compile(r"(?<=[.!?])\s+")
 
 DISCARDED_PREFIX = "[SEM ÂNCORA — DESCARTADA]"
+
+
+class ExplanationUnavailable(LLMError):
+    """LLM configurado, mas a chamada falhou: guarda o caminho já encontrado.
+
+    O caminho é determinístico e foi descoberto antes do LLM; uma falha de API
+    não deve escondê-lo do usuário. `explain_command` usa ``path`` para imprimir
+    o caminho e sair com código 3 (distinto de configuração ausente, código 2).
+    """
+
+    def __init__(self, message: str, path: EscalationPath) -> None:
+        super().__init__(message)
+        self.path = path
 
 
 @dataclass(frozen=True)
@@ -245,10 +258,17 @@ def run_explanation(
     if client is None:
         client = LLMClient(LLMConfig.from_env())
 
-    answer = client.chat(
-        system=build_system_prompt(path.depth),
-        user=build_user_prompt(path),
-    )
+    try:
+        answer = client.chat(
+            system=build_system_prompt(path.depth),
+            user=build_user_prompt(path),
+        )
+    except LLMConfigError:
+        raise
+    except LLMError as exc:
+        # O caminho já é conhecido e não depende do LLM: preserva-o para que o
+        # comando possa mostrá-lo mesmo quando a API está fora.
+        raise ExplanationUnavailable(str(exc), path) from exc
     validation = validate_explanation(answer, path.depth)
     return ExplanationRun(subject=subject, path=path, validation=validation)
 
@@ -260,6 +280,14 @@ def explain_command(
     """Executa `privpath explain`. `client` injetável existe para testes."""
     try:
         run = run_explanation(args, client)
+    except ExplanationUnavailable as exc:
+        # Degradação honesta: o caminho é do motor e continua válido; a
+        # explicação é que não pôde ser produzida. Exit 3 separa "API fora"
+        # de "LLM não configurado" (exit 2) e de "nenhum caminho" (exit 0).
+        print(format_path(exc.path))
+        print()
+        print(f"erro: explicação indisponível: {exc}", file=sys.stderr)
+        return 3
     except (ValueError, LLMError) as exc:
         print(f"erro: {exc}", file=sys.stderr)
         return 2

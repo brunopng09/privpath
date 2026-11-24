@@ -581,8 +581,10 @@ def remediate_command(args, client: ChatClient | None = None) -> int:
         try:
             response = client.chat(system=SYSTEM_PROMPT, user=user_prompt)
         except Exception as exc:
+            # Falha de API numa iteração não descarta o estado já validado:
+            # registra a falha e tenta a próxima, se houver orçamento.
             last_reason = f"erro do cliente LLM: {exc}"
-            print(f"  falhou: {last_reason}")
+            print(f"  iteração {iteration} falhou: {last_reason}")
             continue
 
         candidate = extract_yaml(response)
@@ -652,11 +654,22 @@ def remediate_command(args, client: ChatClient | None = None) -> int:
         crown_paths = remaining
         last_reason = f"ainda há {len(remaining)} caminho(s) para {crown.key}"
 
-    failure_text = last_attempt if last_attempt is not None else current_text
+    if last_attempt is None:
+        # Sem nenhuma proposta YAML, não existe "último estado tentado": gravar
+        # o dump original como -last fabricaria um resultado que o LLM nunca
+        # produziu. A falha é reportada, o exit é 1 e nada é gravado.
+        print(
+            "nenhuma proposta YAML utilizável foi produzida; "
+            "nenhum arquivo -last foi gravado."
+        )
+        print(f"motivo final: {last_reason or 'iterações esgotadas'}")
+        print(f"não convergiu em {max_iterations} iterações.")
+        return 1
+
     failure_path = _last_path(out_path)
     written = True
     try:
-        _write_text(failure_path, failure_text)
+        _write_text(failure_path, last_attempt)
     except OSError as exc:
         written = False
         print(
@@ -664,8 +677,6 @@ def remediate_command(args, client: ChatClient | None = None) -> int:
             file=sys.stderr,
         )
 
-    if last_attempt is None:
-        print("nenhuma proposta YAML utilizável foi produzida.")
     print(f"motivo final: {last_reason or 'iterações esgotadas'}")
     if written:
         print(

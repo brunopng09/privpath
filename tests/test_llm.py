@@ -78,7 +78,11 @@ def test_http_error_carries_status_and_truncated_body():
         calls += 1
         return httpx.Response(500, text=long_body)
 
-    client = LLMClient(make_config(), transport=httpx.MockTransport(handler))
+    client = LLMClient(
+        make_config(),
+        transport=httpx.MockTransport(handler),
+        _sleep=lambda seconds: None,
+    )
 
     with pytest.raises(LLMError) as info:
         client.chat("s", "u")
@@ -87,7 +91,8 @@ def test_http_error_carries_status_and_truncated_body():
     assert "500" in message
     assert long_body[:300] in message
     assert long_body[:301] not in message
-    assert calls == 1, "o cliente não deve fazer retry"
+    # 5xx é transitório: 1 tentativa + 2 retries (detalhes em test_resilience).
+    assert calls == 3
 
 
 def test_malformed_json_raises_llm_error():
