@@ -335,9 +335,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_remediate.set_defaults(func=cmd_remediate)
 
-    p_judge = sub.add_parser(
-        "judge", help="avalia frases da explicação com Jev (juiz semântico) e valida ancoragem"
+    judge_help = (
+        "OPCIONAL: juiz semântico Jev (exige TYPESAFE_API_KEY separada) — "
+        "segunda verificação das frases da explicação"
     )
+    p_judge = sub.add_parser("judge", help=judge_help, description=judge_help)
     add_paths(p_judge)
     p_judge.add_argument("-s", "--subject", required=True, help="sujeito a explicar e julgar")
     p_judge.add_argument("-n", "--namespace", help="namespace do ServiceAccount")

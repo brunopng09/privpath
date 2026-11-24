@@ -6,6 +6,11 @@ para um passo existente, não que o conteúdo da frase esteja contido naquele
 passo. Aqui o juiz (Jev, primitiva `noul`) recebe **um passo** e **uma frase** e
 responde se a frase é verdadeira de acordo exclusivamente com aquele passo.
 
+O juiz é um recurso **opcional** do PrivPath: o produto funciona
+integralmente sem ele. Este corpus existe para medir o juiz para quem decidir
+ligá-lo por conta própria (`TYPESAFE_API_KEY` separada). O modo fake roda sem
+custo.
+
 O gabarito é a fonte da verdade. Ele foi escrito à mão a partir do texto do
 passo, nunca copiado da saída de um modelo.
 
@@ -70,7 +75,7 @@ Na raiz do repositório:
 # prova do harness, sem rede e sem chave: agreement tem de ser 1.000
 .\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json --fake
 
-# avaliação real (requer TYPESAFE_API_KEY)
+# avaliação real (opcional, requer TYPESAFE_API_KEY; uso pago desde out/2026)
 .\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json
 ```
 

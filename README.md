@@ -11,10 +11,11 @@ efetivas e responde **quem pode o quê, com evidência de onde vem cada permiss�
 A parte de IA não decide nada: o **motor determinístico** encontra o caminho; o
 **LLM explica** (com citação obrigatória de passo, validada por código) e
 **propõe a correção** — que só é aceita depois de o próprio motor reexecutar a
-análise e provar que o caminho sumiu.
+análise e provar que o caminho sumiu. O **juiz semântico Jev** é um recurso
+**opcional** de verificação adicional: o produto funciona integralmente sem ele.
 
 > Estado: **4 fases concluídas** (motor, avaliação com corpus, produto com UI +
-> Docker, IA verificada). 112 testes; avaliação em 24 cenários com precisão,
+> Docker, IA verificada). 171 testes; avaliação em 24 cenários com precisão,
 > recall e FP rate perfeitos; container validado de ponta a ponta.
 
 ---
@@ -57,6 +58,9 @@ python -m privpath explain fixtures\lab -s sa:ci-runner -n backend
 
 # propõe correção e PROVA que funciona, reexecutando o motor
 python -m privpath remediate fixtures\lab -s sa:ci-runner -n backend -o corrigido.yaml
+
+# OPCIONAL: segunda verificação semântica com o juiz Jev (requer TYPESAFE_API_KEY)
+python -m privpath judge fixtures\lab -s sa:ci-runner -n backend
 ```
 
 Saída do `analyze`:
@@ -207,8 +211,9 @@ preso a uma espera arbitrária da API).
   estado" do LLM) e o exit é **1**; com propostas mas sem convergência, o
   `-last` contém a última proposta e o exit também é **1**. Sucesso continua
   exigindo `0 caminhos` na reexecução do motor — nunca é fabricado.
-- **`judge`** — mantém o comportamento existente: falha de transporte do LLM ou
-  do Jev é erro de execução (exit 2), sem julgamento parcial.
+- **`judge`** (recurso opcional) — mantém o comportamento existente: falha de
+  transporte do LLM ou do Jev é erro de execução (exit 2), sem julgamento
+  parcial.
 
 ### Exit codes
 
@@ -216,20 +221,29 @@ preso a uma espera arbitrária da API).
 |---|---|
 | `0` | sucesso: análise/explicação produzida, remediação convergiu e foi provada, ou nenhum caminho encontrado |
 | `1` | resultado negativo honesto: caminho encontrado com `--fail-on-find`, ação negada no `can`, `eval` abaixo do gate, ou remediação sem convergência comprovada |
-| `2` | erro de uso, arquivo ou configuração (inclusive LLM/Jev não configurados); nenhuma chamada de rede é tentada por falta de configuração |
+| `2` | erro de uso, arquivo ou configuração (inclusive LLM ou juiz opcional não configurados); nenhuma chamada de rede é tentada por falta de configuração |
 | `3` | LLM **configurado**, mas indisponível durante o `explain`; o caminho determinístico já foi impresso e a explicação não foi produzida |
 
 **Princípio:** falha de API degrada honestamente. O motor determinístico
 continua sendo a fonte da verdade; a ausência do LLM reduz a saída, não a
 inventa.
 
-## Juiz semântico (Jev)
+## Juiz semântico (Jev) — opcional
 
-O subcomando `judge` acrescenta uma segunda conferência à explicação: além da
-âncora `[passo N]` validada por código, cada frase passa pelo **Jev**, o modelo
-de decisão da TypeSafe AI. O Jev **não é um LLM**: não redige texto e não
+O subcomando `judge` é um **recurso opcional** que acrescenta uma segunda
+conferência à explicação: além da âncora `[passo N]` validada por código, cada
+frase pode passar pelo **Jev**, o modelo de decisão da TypeSafe AI. O projeto
+funciona integralmente sem ele — `analyze`, `explain` e `remediate` não
+dependem do juiz; quem quiser uma camada extra de veracidade semântica liga o
+recurso por conta própria. O Jev **não é um LLM**: não redige texto e não
 escolhe caminhos; responde perguntas sim/não com uma probabilidade calibrada
 (`noul`, de 0 a 1, = probabilidade de "sim").
+
+O juiz exige uma `TYPESAFE_API_KEY` **separada** (console.typesafe.ai). Nota
+honesta: a TypeSafe suspendeu o crédito grátis para novas contas (out/2026,
+conforme anúncio da TypeSafe), então o uso real exige recarga; o custo por
+avaliação é da ordem de centavos de dólar. O modo fake do harness (seção de
+avaliação abaixo) continua gratuito e válido.
 
 Pipeline — o mesmo do `explain`, sem atalhos:
 
@@ -250,7 +264,7 @@ $env:TYPESAFE_API_KEY      = "ts-..."
 .\.venv\Scripts\python.exe -m privpath judge fixtures\lab -s sa:ci-runner -n backend
 ```
 
-`TYPESAFE_API_KEY` é obrigatória para o juiz (o SDK também aceita
+`TYPESAFE_API_KEY` é obrigatória para o juiz opcional (o SDK também aceita
 `TYPESAFE_DEFAULT_MODEL` e `TYPESAFE_BASE_URL`; o default é `jev-latest`). Sem
 ela — ou sem a configuração do LLM, já que a explicação é pré-requisito — o
 comando sai com código 2 e mensagem clara, sem tentar acesso à rede.
@@ -269,7 +283,8 @@ Métricas da saída: `frases totais`, `com âncora (válidas)`, `aceitas`,
 ancoradas). A métrica estrutural do `explain` (`groundedness = válidas /
 total`) continua sendo reportada separadamente.
 
-**Três camadas, nenhuma delas decide sozinha:**
+**Com o juiz opcional ligado, três camadas entram em jogo — nenhuma delas
+decide sozinha:**
 
 1. **âncora estrutural (código)** — a frase cita um passo que existe? Se não,
    é descartada antes de qualquer chamada ao Jev;
@@ -294,14 +309,16 @@ privpath/
   llm.py         cliente LLM compatível com OpenAI (transporte injetável)
   explain.py     explicação ancorada: [passo N] validado por código
   remediate.py   loop de remediação verificada por reexecução
-  cli.py         summary | subjects | who-can | can | analyze | eval | serve | explain | remediate
+  jev_judge.py   juiz semântico Jev (opcional; exige TYPESAFE_API_KEY)
+  judge_eval.py  harness de agreement do juiz opcional (corpus de frases)
+  cli.py         summary | subjects | who-can | can | analyze | eval | serve | explain | remediate | judge (opcional)
 fixtures/
   lab/           caminhos reais (2 saltos), workloads com SA privilegiada
   safe/          sem escalada (base para medir falso positivo)
   aggregation/   ClusterRole com aggregationRule
   corpus/        24 cenários rotulados (avaliação do motor)
   eval_smoke/    3 cenários mínimos do harness
-tests/           112 testes: semântica, escopo, primitivos, engine, eval, web, LLM, remediação
+tests/           171 testes: semântica, escopo, primitivos, engine, eval, web, LLM, remediação, juiz
 decisoes.md      registro de decisões (contexto, escolha, alternativa, custo)
 ```
 
@@ -401,15 +418,21 @@ Smoke executado com a API real do DeepSeek (`temperature=0`), em
 Leitura honesta: a amostra é pequena e os caminhos são curtos (1–2 saltos);
 o groundedness 1.000 mede **disciplina de citação** (a âncora existe e está no
 intervalo), não correção semântica — essa camada é o trabalho do juiz Jev
-(seção abaixo). Nenhum erro de API, timeout ou recusa durante o smoke.
+(recurso opcional, seção abaixo). Nenhum erro de API, timeout ou recusa durante
+o smoke.
 
 ## Avaliação do juiz (agreement)
+
+Esta seção valida o juiz **opcional**; o modo fake roda sem custo (sem rede e
+sem chave).
 
 A âncora `[passo N]` prova que a frase aponta para um passo existente — é o
 juiz **estrutural**. Ela não prova que o conteúdo da frase está contido no
 passo: uma frase como "o sujeito pode criar RoleBindings em kube-system", com
-âncora válida, passa na validação e mente. O Jev entra como juiz **semântico**
-(primitiva `noul`: probabilidade de a frase ser verdadeira à luz do passo).
+âncora válida, passa na validação e mente. O Jev — quando ligado — entra como
+juiz **semântico** (primitiva `noul`: probabilidade de a frase ser verdadeira à
+luz do passo).
+
 Mas juiz não avaliado é hype: sem corpus e gabarito não há como distinguir "o
 Jev concorda com a intuição" de "o Jev foi ajustado até parecer bom". Por isso
 o juiz tem a mesma disciplina do motor: corpus rotulado, harness e número.
@@ -435,7 +458,7 @@ copiado da saída de um modelo:
 # modo fake: prova o encanamento sem rede e sem chave (agreement tem de ser 1.000)
 .\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json --fake
 
-# modo real: Jev via typesafe-sdk
+# modo real (opcional, com custo): Jev via typesafe-sdk
 $env:TYPESAFE_API_KEY = "..."
 .\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json
 

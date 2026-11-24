@@ -40,9 +40,9 @@ if TYPE_CHECKING:  # pragma: no cover - apenas para anotação
 
 TYPESAFE_API_KEY_ENV = "TYPESAFE_API_KEY"
 
-JEV_CONFIG_ERROR = f"configure {TYPESAFE_API_KEY_ENV} (juiz semântico Jev)"
+JEV_CONFIG_ERROR = f"configure {TYPESAFE_API_KEY_ENV} (juiz semântico Jev — recurso opcional)"
 LLM_PREREQUISITE_ERROR = (
-    f"{LLM_CONFIG_ERROR} (a explicação é pré-requisito do juiz)"
+    f"{LLM_CONFIG_ERROR} (a explicação é pré-requisito do juiz — recurso opcional)"
 )
 
 DEFAULT_YES = 0.7

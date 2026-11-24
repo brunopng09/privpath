@@ -92,14 +92,20 @@ A análise roda UMA vez na criação da app; mudanças no YAML exigem reiniciar 
 processo. Alternativa: watch/re-análise a cada request. Custo: complexidade de
 concorrência num produto cuja fonte é um dump estático por natureza.
 
-## D16 — Jev como juiz, nunca decisor (2026-11-19)
-O Jev (TypeSafe, modelo "System One") entra exclusivamente na camada semântica:
-"esta frase decorre do passo citado?" — pergunta Noul com probabilidade.
-Thresholds 0.7/0.3 com faixa inconclusiva → revisão humana. As decisões de
-segurança (existe caminho? a correção funcionou?) permanecem do motor
-determinístico: probabilidade não compete com certeza exata (avaliação do motor:
-24/24). Alternativa: Jev decidindo o que é vulnerável. Custo: regressão de
-arquitetura — trocar zero erros medidos por 67,8% de acerto em benchmark.
+## D16 — Jev como juiz opcional, nunca decisor (2026-11-19; revisto em 2026-11-24)
+O Jev (TypeSafe, modelo "System One") é um **plugin opcional** que atua
+exclusivamente na camada semântica: "esta frase decorre do passo citado?" —
+pergunta Noul com probabilidade. Thresholds 0.7/0.3 com faixa inconclusiva →
+revisão humana. As decisões de segurança (existe caminho? a correção funcionou?)
+permanecem do motor determinístico: probabilidade não compete com certeza exata
+(avaliação do motor: 24/24). Alternativa: Jev decidindo o que é vulnerável.
+Custo: regressão de arquitetura — trocar zero erros medidos por 67,8% de acerto
+em benchmark.
+Motivo do rebaixamento de camada visível para recurso opcional (D18): (a)
+depende de credencial de terceiro com cobrança e sem crédito grátis para novas
+contas desde out/2026; (b) o valor central do projeto — motor verificável + IA
+verificada — não depende dele; (c) quem quiser maior garantia semântica liga o
+recurso por conta própria.
 
 ## D17 — Juiz avaliado antes de confiado (2026-11-19)
 O juiz tem corpus próprio: 40 frases com gabarito (18 aceita, 14 rejeita,
@@ -110,4 +116,18 @@ encanamento; o número REAL com a API exige TYPESAFE_API_KEY e calibração
 separada da validação (thresholds ajustados no mesmo corpus que reporta = 
 overfitting). Alternativa: adotar o juiz sem medição. Custo: hype sem
 engenharia — exatamente o que o projeto rejeita.
+
+## D18 — Jev rebaixado a recurso opcional (2026-11-24)
+O Jev deixa de ser camada visível do produto e passa a **plugin opcional** de
+veracidade adicional. O núcleo vendido é o motor determinístico + IA verificada
+(`explain`/`remediate`); o juiz é um extra que quem quiser liga. Motivo: (a) o
+juiz depende de credencial de terceiro com cobrança e a TypeSafe suspendeu o
+crédito grátis para novas contas desde out/2026 (anúncio da TypeSafe), então o
+uso real exige recarga; (b) o valor central do projeto — análise verificável —
+não depende dele; (c) quem quiser maior garantia semântica liga por conta
+própria (TYPESAFE_API_KEY separada; custo por avaliação ~centavos de dólar).
+Alternativa: manter o Jev como camada central. Custo: dependência paga de
+terceiro no caminho crítico e barreira de entrada para demo e avaliação. Nada
+foi removido: `judge`, o corpus e o harness continuam disponíveis, e o modo
+fake continua gratuito. A decisão técnica do D16 permanece: o Jev nunca decide.
 
