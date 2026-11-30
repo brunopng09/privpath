@@ -2,21 +2,18 @@
 
 [![CI](https://github.com/brunopng09/privpath/actions/workflows/ci.yml/badge.svg)](https://github.com/brunopng09/privpath/actions/workflows/ci.yml)
 
-Analisador de **caminhos de escalada de privilégio em Kubernetes RBAC**.
+PrivPath encontra caminhos de escalada de privilégio em Kubernetes RBAC. Recebe
+dumps YAML de roles, bindings e workloads coletados com `kubectl`, calcula as
+permissões efetivas e mostra quais sujeitos alcançam cada crown jewel, com a
+evidência de cada salto.
 
-Recebe um dump de RBAC (`kubectl get ... -o yaml`), monta o grafo de permissões
-efetivas e responde **quem pode o quê, com evidência de onde vem cada permissão**
-— e **por onde se chega ao controle do cluster**.
+```powershell
+.\.venv\Scripts\python.exe -m privpath analyze fixtures\lab -s sa:api-sa -n backend
+```
 
-A parte de IA não decide nada: o **motor determinístico** encontra o caminho; o
-**LLM explica** (com citação obrigatória de passo, validada por código) e
-**propõe a correção** — que só é aceita depois de o próprio motor reexecutar a
-análise e provar que o caminho sumiu. O **juiz semântico Jev** é um recurso
-**opcional** de verificação adicional: o produto funciona integralmente sem ele.
-
-> Estado: **4 fases concluídas** (motor, avaliação com corpus, produto com UI +
-> Docker, IA verificada). 171 testes; avaliação em 24 cenários com precisão,
-> recall e FP rate perfeitos; container validado de ponta a ponta.
+O exemplo analisa o sujeito `sa:api-sa` no namespace `backend`; a saída mostra
+os caminhos encontrados e suas evidências. Consulte [Uso](#uso) para os demais
+comandos.
 
 ---
 
@@ -56,7 +53,7 @@ python -m privpath eval fixtures\corpus
 # explica o caminho com LLM (requer configuração de LLM, seção abaixo)
 python -m privpath explain fixtures\lab -s sa:ci-runner -n backend
 
-# propõe correção e PROVA que funciona, reexecutando o motor
+# propõe correção e verifica o resultado reexecutando o motor
 python -m privpath remediate fixtures\lab -s sa:ci-runner -n backend -o corrigido.yaml
 
 # OPCIONAL: segunda verificação semântica com o juiz Jev (requer TYPESAFE_API_KEY)
@@ -122,13 +119,19 @@ por reexecução), lendo o `.env`:
 Sem `PRIVPATH_LLM_API_KEY` ou `PRIVPATH_LLM_MODEL`, o comando sai com código 2
 e uma mensagem de configuração clara, sem tentar acesso à rede.
 
-**Princípio: o LLM nunca decide.** Ele apenas redige a explicação. O código
-fatia a resposta em frases e exige que cada uma cite um passo existente do
-caminho no formato `[passo N]`; frases sem âncora válida são marcadas como
-descartadas e entram negativamente na métrica `groundedness` (válidas / total).
-O LLM não altera o resultado do motor de análise.
+<a id="fronteira-de-decisao"></a>
+## Fronteira de decisão
 
-## Remediação verificada
+O motor determinístico calcula os caminhos. O LLM escreve a explicação e propõe
+um YAML de remediação; o LLM nunca decide o resultado. O Jev, quando habilitado,
+avalia frases e apenas sinaliza casos para revisão, sem alterar caminhos ou
+remediações. O código divide a explicação em frases e exige que cada uma cite
+um passo existente no formato
+`[passo N]`. Frases sem âncora válida são descartadas e entram no denominador
+de `groundedness` (frases válidas / total). Essa métrica mede disciplina de
+citação, não veracidade semântica.
+
+## Remediação
 
 ```powershell
 .\.venv\Scripts\python.exe -m privpath remediate fixtures\lab -s sa:ci-runner -n backend -o remediated.yaml
@@ -140,19 +143,19 @@ precisam sumir, não apenas o menor.
 
 Loop (no máximo 3 iterações, ajustável com `--max-iterations`):
 
-1. **Propõe** — o LLM recebe o dump YAML **inteiro** mais o caminho (passos e
+1. Propõe — o LLM recebe o dump YAML inteiro mais o caminho (passos e
    evidências) e devolve o dump inteiro corrigido em um bloco ` ```yaml `. A
    instrução é remover/apertar só as permissões que causam o caminho e manter
    todos os demais objetos, namespaces e subjects.
-2. **Valida antes de reexecutar** — o YAML precisa parsear; o multiset de
+2. Valida antes de reexecutar — o YAML precisa parsear; o multiset de
    `(kind, namespace, name)` tem que ser idêntico ao original (o fix remove
    permissões, **não** objetos); e o sujeito-alvo continua presente como
    `subject` de algum binding.
-3. **Reexecuta** — o YAML proposto é gravado em arquivo temporário, carregado
+3. Reexecuta — o YAML proposto é gravado em arquivo temporário, carregado
    pelo mesmo `parser.load` e analisado pelo mesmo motor BFS, para o mesmo
    sujeito.
-4. **Prova** — só há convergência quando a análise reexecutada devolve **0
-   caminhos** para o crown alvo. Aí o `--out` é gravado e o relatório imprime
+4. Prova — só há convergência quando a análise reexecutada devolve 0 caminhos
+   para o crown alvo. Aí o `--out` é gravado e o relatório imprime
    `análise reexecutada: 0 caminhos para <crown>`. Se ainda houver caminho, a
    proposta vira o novo ponto de partida da próxima iteração.
 
@@ -170,17 +173,16 @@ Exit codes: `0` convergiu e provou; `1` não convergiu (nada é gravado em
 `--out`); `2` falta de configuração do LLM (`PRIVPATH_LLM_BASE_URL`,
 `PRIVPATH_LLM_API_KEY`, `PRIVPATH_LLM_MODEL`) ou recusa de sobrescrita.
 
-Limite honesto: o loop tem 3 tentativas por padrão. O LLM pode corrigir o
-caminho pedido e **criar outro** caminho para o mesmo crown; é por isso que a
-reexecução do motor, e não a resposta do LLM, decide o sucesso. Crowns
-diferentes do escolhido não são remediados nem verificados nesta execução.
+Limitações: o LLM pode corrigir o caminho pedido e **criar outro** para o
+mesmo crown; a convergência depende da reexecução do motor. Crowns diferentes
+do escolhido não são remediados nem verificados nesta execução.
 
 ## Resiliência
 
-O pipeline de IA trata a API como uma dependência externa que pode falhar. A
-regra é **degradar de forma honesta**: falha de API nunca vira sucesso, nunca
-vira explicação inventada e nunca apaga o progresso que o motor determinístico
-já provou.
+O pipeline de IA trata a API como uma dependência externa que pode falhar.
+Quando isso acontece, PrivPath degrada honestamente: a falha retorna erro, não
+sucesso. O resultado que o motor determinístico já calculou permanece
+disponível.
 
 ### Retry e backoff
 
@@ -220,79 +222,16 @@ preso a uma espera arbitrária da API).
 | código | significado |
 |---|---|
 | `0` | sucesso: análise/explicação produzida, remediação convergiu e foi provada, ou nenhum caminho encontrado |
-| `1` | resultado negativo honesto: caminho encontrado com `--fail-on-find`, ação negada no `can`, `eval` abaixo do gate, ou remediação sem convergência comprovada |
+| `1` | resultado negativo: caminho encontrado com `--fail-on-find`, ação negada no `can`, `eval` abaixo do gate, ou remediação sem convergência comprovada |
 | `2` | erro de uso, arquivo ou configuração (inclusive LLM ou juiz opcional não configurados); nenhuma chamada de rede é tentada por falta de configuração |
 | `3` | LLM **configurado**, mas indisponível durante o `explain`; o caminho determinístico já foi impresso e a explicação não foi produzida |
 
-**Princípio:** falha de API degrada honestamente. O motor determinístico
-continua sendo a fonte da verdade; a ausência do LLM reduz a saída, não a
-inventa.
-
 ## Juiz semântico (Jev) — opcional
 
-O subcomando `judge` é um **recurso opcional** que acrescenta uma segunda
-conferência à explicação: além da âncora `[passo N]` validada por código, cada
-frase pode passar pelo **Jev**, o modelo de decisão da TypeSafe AI. O projeto
-funciona integralmente sem ele — `analyze`, `explain` e `remediate` não
-dependem do juiz; quem quiser uma camada extra de veracidade semântica liga o
-recurso por conta própria. O Jev **não é um LLM**: não redige texto e não
-escolhe caminhos; responde perguntas sim/não com uma probabilidade calibrada
-(`noul`, de 0 a 1, = probabilidade de "sim").
-
-O juiz exige uma `TYPESAFE_API_KEY` **separada** (console.typesafe.ai). Nota
-honesta: a TypeSafe suspendeu o crédito grátis para novas contas (out/2026,
-conforme anúncio da TypeSafe), então o uso real exige recarga; o custo por
-avaliação é da ordem de centavos de dólar. O modo fake do harness (seção de
-avaliação abaixo) continua gratuito e válido.
-
-Pipeline — o mesmo do `explain`, sem atalhos:
-
-1. o motor determinístico encontra o menor caminho;
-2. o LLM escreve a explicação;
-3. o código fatia a resposta em frases e exige uma âncora `[passo N]` válida;
-4. **somente as frases aprovadas** viram perguntas ao Jev — uma pergunta por
-   frase, todas em **uma única chamada** `system_one` (perguntas em paralelo);
-5. o Jev responde se a frase decorre **exclusivamente** do(s) passo(s) que ela
-   cita, com `criteria` descrevendo os desfechos sim e não.
-
-```powershell
-$env:PRIVPATH_LLM_BASE_URL = "https://api.openai.com/v1"
-$env:PRIVPATH_LLM_API_KEY  = "sk-..."
-$env:PRIVPATH_LLM_MODEL    = "gpt-4o-mini"
-$env:TYPESAFE_API_KEY      = "ts-..."
-
-.\.venv\Scripts\python.exe -m privpath judge fixtures\lab -s sa:ci-runner -n backend
-```
-
-`TYPESAFE_API_KEY` é obrigatória para o juiz opcional (o SDK também aceita
-`TYPESAFE_DEFAULT_MODEL` e `TYPESAFE_BASE_URL`; o default é `jev-latest`). Sem
-ela — ou sem a configuração do LLM, já que a explicação é pré-requisito — o
-comando sai com código 2 e mensagem clara, sem tentar acesso à rede.
-
-Interpretação do `noul` (limiares configuráveis):
-
-| `noul` | veredito | significado |
-|---|---|---|
-| `>= --yes` (default 0.7) | `ACEITA` | sim forte: a frase decorre do passo citado |
-| `<= --no` (default 0.3) | `REJEITA` | não forte: a frase não está no passo ou o contradiz |
-| entre os dois | `INCONCLUSIVO` | o modelo não tem certeza; fica para revisão humana |
-
-Métricas da saída: `frases totais`, `com âncora (válidas)`, `aceitas`,
-`rejeitadas`, `inconclusivas` e
-`semantic_groundedness = aceitas / com âncora` (0 quando não há frases
-ancoradas). A métrica estrutural do `explain` (`groundedness = válidas /
-total`) continua sendo reportada separadamente.
-
-**Com o juiz opcional ligado, três camadas entram em jogo — nenhuma delas
-decide sozinha:**
-
-1. **âncora estrutural (código)** — a frase cita um passo que existe? Se não,
-   é descartada antes de qualquer chamada ao Jev;
-2. **julgamento semântico (Jev)** — a frase decorre do passo citado? É uma
-   probabilidade, não uma decisão de segurança;
-3. **decisão de segurança (motor determinístico)** — qual é o caminho e qual
-   remediação funciona. O Jev **nunca** altera o caminho, a remediação ou o
-   resultado do motor; ele apenas sinaliza frases para revisão.
+O comando `judge` acrescenta uma verificação semântica opcional às frases
+ancoradas e exige uma `TYPESAFE_API_KEY` separada. `analyze`, `explain` e
+`remediate` não dependem do Jev. O pipeline, os thresholds, o harness e os
+resultados do modo fake estão em [docs/jev.md](docs/jev.md).
 
 ## Estrutura
 
@@ -318,8 +257,9 @@ fixtures/
   aggregation/   ClusterRole com aggregationRule
   corpus/        24 cenários rotulados (avaliação do motor)
   eval_smoke/    3 cenários mínimos do harness
-tests/           171 testes: semântica, escopo, primitivos, engine, eval, web, LLM, remediação, juiz
-decisoes.md      registro de decisões (contexto, escolha, alternativa, custo)
+tests/             semântica, escopo, primitivos, engine, eval, web, LLM, remediação, juiz
+decisoes.md        registro de decisões (contexto, escolha, alternativa, custo)
+docs/              resultados do smoke e documentação do Jev
 ```
 
 ## Os 10 primitivos
@@ -370,9 +310,8 @@ decisoes.md      registro de decisões (contexto, escolha, alternativa, custo)
   `bind`). Escolha de pior caso — ver `decisoes.md` (D7).
 - **Dump parcial subestima caminhos** (D9): o motor só conhece SAs presentes em
   bindings/workloads do dump.
-- **Groundedness mede disciplina de citação, não verdade**: a âncora `[passo N]`
-  garante que a frase aponta para um passo real; o conteúdo semântico continua
-  sendo do modelo (D11).
+- Groundedness e veracidade: consulte a [fronteira de decisão](#fronteira-de-decisao)
+  (D11).
 - **Remediação valida identidade de objetos, não conteúdo**: campos fora de
   `rules` (ex.: `serviceAccountName` de workload) podem ser alterados sem
   reprovação, salvo efeito no crown alvo (D12). Sobre-restrição de permissões
@@ -381,14 +320,17 @@ decisoes.md      registro de decisões (contexto, escolha, alternativa, custo)
 - `resourceNames` não suporta wildcard.
 - Nenhuma leitura de estado em runtime: tudo vem do YAML.
 
-## Avaliação (Fase 2 — concluída)
+## Avaliação do motor
 
 ```
 python -m privpath eval fixtures\corpus
 ```
 
-Corpus com 24 cenários (8 safe, 8 single-hop, 8 multi-hop), gabarito correto
-por construção (deriva das regras, nunca da saída do motor):
+O corpus tem 24 cenários: 8 safe (0 saltos), 8 single-hop (1 salto) e 8
+multi-hop (2 saltos). O gabarito deriva das regras, não da saída do motor. P7
+não ancora o gabarito: as regras não fixam se `bind`/`escalate` tem escopo
+cluster-wide ou namespaced, então nenhum cenário depende exclusivamente desse
+primitivo. Consulte também o [relatório do corpus](fixtures/corpus/REPORT.md).
 
 ```
 cenários   : 24
@@ -400,7 +342,8 @@ tempo médio: ~3 ms por cenário
 
 O `eval` também roda com `--json` (saída estruturada) e `--tolerant` (exit 0
 mesmo com falha, para CI informativo). Sem `--tolerant`, exit 1 se qualquer
-métrica cair — gate para mudanças futuras no motor (rodado no CI a cada push).
+métrica cair. Esse gate já roda no CI para pushes em `main` e pull requests.
+A suíte pytest contém 171 testes.
 
 ## Resultados reais do pipeline de IA (`deepseek-chat`)
 
@@ -413,94 +356,20 @@ Smoke executado com a API real do DeepSeek (`temperature=0`), em
 | Remediação — convergência | **3/3 execuções, todas na 1ª iteração** |
 | Prova por reexecução | 3/3 — motor confirma 0 caminhos no YAML corrigido |
 | Determinismo | variação com `--max-iterations 1` produziu YAML byte a byte idêntico (MD5 igual) |
-| Correções | cirúrgicas: `create→get` em rolebinding; remoção de `secrets` e `pods/exec` preservando o resto |
+| Correções | `create→get` em `rolebindings`; remoção de `secrets` e `pods/exec`, mantendo `serviceaccounts/token` e `pods/log` |
 
-Leitura honesta: a amostra é pequena e os caminhos são curtos (1–2 saltos);
-o groundedness 1.000 mede **disciplina de citação** (a âncora existe e está no
-intervalo), não correção semântica — essa camada é o trabalho do juiz Jev
-(recurso opcional, seção abaixo). Nenhum erro de API, timeout ou recusa durante
-o smoke.
-
-## Avaliação do juiz (agreement)
-
-Esta seção valida o juiz **opcional**; o modo fake roda sem custo (sem rede e
-sem chave).
-
-A âncora `[passo N]` prova que a frase aponta para um passo existente — é o
-juiz **estrutural**. Ela não prova que o conteúdo da frase está contido no
-passo: uma frase como "o sujeito pode criar RoleBindings em kube-system", com
-âncora válida, passa na validação e mente. O Jev — quando ligado — entra como
-juiz **semântico** (primitiva `noul`: probabilidade de a frase ser verdadeira à
-luz do passo).
-
-Mas juiz não avaliado é hype: sem corpus e gabarito não há como distinguir "o
-Jev concorda com a intuição" de "o Jev foi ajustado até parecer bom". Por isso
-o juiz tem a mesma disciplina do motor: corpus rotulado, harness e número.
-
-### Corpus
-
-`fixtures/judge_corpus/cases.json` tem 40 casos. Cada caso traz um passo no
-formato do motor (`primitive`, `title`, `detail`, `evidence`), uma frase em
-português e um gabarito escrito à mão a partir do texto do passo — nunca
-copiado da saída de um modelo:
-
-| Gabarito | Casos | Regra |
-|---|---:|---|
-| `aceita` | 18 | a frase afirma exatamente o que o passo diz (ou menos) |
-| `rejeita` | 14 | afirma algo ausente do passo ou o contradiz (namespace, verbo, recurso, primitivo ou identidade trocados) |
-| `inconclusivo` | 8 | parte sustentada + parte ambígua/interpretativa não garantida ("provavelmente...") |
-
-`fixtures/judge_corpus/README.md` documenta o formato e as regras do gabarito.
-
-### Como rodar
-
-```powershell
-# modo fake: prova o encanamento sem rede e sem chave (agreement tem de ser 1.000)
-.\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json --fake
-
-# modo real (opcional, com custo): Jev via typesafe-sdk
-$env:TYPESAFE_API_KEY = "..."
-.\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json
-
-# thresholds e saída estruturada
-.\.venv\Scripts\python.exe -m privpath.judge_eval fixtures\judge_corpus\cases.json --yes 0.7 --no 0.3 --json
-```
-
-O harness monta localmente o `state` no mesmo formato de `jev_judge.py` — uma
-lista numerada de passos (cada caso tem um passo, citado como `[passo 1]`) — e
-a pergunta Noul com `frase`, `passos_citados` e a pergunta "A frase é
-verdadeira de acordo exclusivamente com o passo citado abaixo?", com criteria
-true/false. Não depende de `privpath/jev_judge.py`. Classificação: `score >=
-0.7` vira `aceita`; `score <= 0.3` vira `rejeita`; entre os dois,
-`inconclusivo`. A agreement é `acertos / total`, com recorte por classe e
-matriz de confusão 3x3 (gabarito x veredito).
-
-Resultado do modo fake — prova do harness, **não** uma medida do Jev:
-
-| Classe | Casos | Acertos | Agreement |
-|---|---:|---:|---:|
-| aceita | 18 | 18 | 1.000 |
-| rejeita | 14 | 14 | 1.000 |
-| inconclusivo | 8 | 8 | 1.000 |
-| **geral** | **40** | **40** | **1.000** |
-
-O exit code do modo fake é 1 se a agreement cair de 1.000: o fake é
-determinístico, então qualquer desvio é bug do harness. O modo real sai sempre
-0 — o número é reportado, não gateado. Gate com o Jev real só faz sentido
-depois de calibrar thresholds e criteria contra este corpus; até lá, tratar um
-número alto como aprovação seria repetir o problema que a avaliação existe
-para resolver.
-
-Quando a resposta do Jev traz `usage`, o relatório soma os tokens de entrada e
-saída (custo da avaliação).
+O smoke usou uma amostra pequena: cinco sujeitos, com caminhos de 1–2 saltos.
+O prompt já fornece os rótulos `[passo N]`, o caminho e o dump. Interprete
+`groundedness` conforme a [fronteira de decisão](#fronteira-de-decisao). Não
+houve erro de API, timeout ou recusa durante a coleta.
 
 ## Próximo passo
 
-Nada planejado — o escopo do MVP está completo. Ideias registradas para v2
-(se surgir demanda real): adaptador AWS IAM, primitivos CSR/webhook/PV-hostPath,
-watch em tempo real, gate de CI com o `eval` em pipeline.
+Não há trabalho de v2 planejado no momento. Ideias registradas, se surgir
+demanda: adaptador AWS IAM, primitivos CSR/webhook/PV-hostPath e watch em tempo
+real.
 
-## Executando
+## Execução
 
 ### Demo local (PowerShell)
 
