@@ -36,27 +36,31 @@ disparam node-access; o subrecurso só vale cluster-wide (D3).
 
 ## D6 — P7: escalate em roles eleva no namespace (2026-11-19)
 `escalate` em `roles` equivale a poder elevar a própria role → curinga
-namespaced (como P8). `bind` em roles isolado não liga nada (exige create
-rolebindings, já coberto por P6) — ver D7.
+namespaced (como P8); o ganho é marcado condicional (D7). `bind` em roles
+isolado não liga nada (exige create rolebindings, já coberto por P6) — ver D7.
 
-## D7 — P6 é sobre-aproximação declarada
-O motor assume que `create rolebindings` permite ligar QUALQUER role do
-namespace. No K8s real, ligar role com permissões que você não tem exige
-`bind`. Mantemos a sobre-aproximação (análise de capacidade, pior caso) e
-declaramos no README — recall garantido ao custo de FP teórico em dumps
-exóticos.
+## D7 — P6/P7/P8 são hipóteses condicionais
+O motor assume que `create rolebindings`/`clusterrolebindings` permite escolher
+roles, mas não verifica `bind`/`escalate` por alvo nem a prevenção de privilege
+escalation do RBAC. O ganho derivado é marcado com `conditional_reason`; é
+hipótese de capacidade, não permissão garantida. O mesmo vale para P7
+(`escalate` sem `update`/`patch`) e P8 (`update`/`patch` sem `escalate`).
+Alternativa: exigir prova de `bind` por alvo. Custo: perder caminhos reais em
+dumps parciais. O texto do passo continua sendo exibido como condição.
 
 ## D8 — Gabarito derivado das regras
 O corpus deriva das regras P1..P10 e do escopo, não da saída do motor. P7 não
 ancora gabarito: as regras não fixam o escopo de `bind`/`escalate`, então nenhum
 cenário depende exclusivamente desse primitivo. Agente de cenário não pode
-editar o motor. Alternativa: gabarito da saída. Custo: validação circular,
-métrica inútil.
+editar o motor. É uma avaliação sintética, não validação independente.
+Alternativa: gabarito da saída. Custo: validação circular, métrica inútil.
 
 ## D9 — Duração do agente de identidade depende do dump
 `service_accounts_in` só conhece SAs presentes em bindings/workloads do dump.
-Cenários do corpus dão à SA alvo um binding inofensivo para o token existir.
-Limitação declarada: dump parcial subestima caminhos.
+Cenários do corpus dão à SA alvo um binding inofensivo apenas para torná-la
+conhecida. Esse binding não faz o token existir: o dump não carrega Secrets e o
+token de ServiceAccount é condicional a um Secret de token legado. Limitação
+declarada: dump parcial subestima caminhos.
 
 ## D10 — Ordem de sacrifício
 Corta funcionalidade, nunca avaliação. Sem corpus + métricas, o projeto é demo.
@@ -67,14 +71,11 @@ descritas na [fronteira de decisão do README](README.md#fronteira-de-decisao).
 Alternativa: NLI/validação semântica por modelo. Custo: modelo avaliando modelo,
 regressão de confiança.
 
-## D12 — Remediação verificada por reexecução (2026-11-19)
-O LLM devolve o dump inteiro corrigido. Antes de aceitar: (a) multiset de
-(kind, namespace, name) idêntico ao original — o fix remove PERMISSÕES, não
-objetos; (b) sujeito-alvo continua em algum binding; (c) o MOTOR reexecuta sobre
-o YAML proposto. Convergência = zero caminhos para o crown alvo. Máximo 3
-iterações; sem convergência, o resultado é registrado e o comando sai com
-exit 1. O YAML gravado é sempre o que passou nas duas validações, byte-a-byte.
-Alternativa: aplicar diff textual proposto pelo LLM. Custo: diff sem prova.
+## D12 — Remediação verificada por reexecução (2026-11-19) — SUBSTITUÍDA por D19
+Histórico: o LLM devolvia o dump inteiro; o código validava a identidade dos
+objetos e o sujeito-alvo, reexecutava o motor e provava zero caminhos para o
+crown alvo. O contrato atual restringe a mudança a `rules` e compara caminhos e
+crowns com busca completa (D19).
 
 ## D13 — Transporte injetável no cliente LLM (2026-11-19)
 LLMClient(config, transport=None) repassa o transporte ao httpx.Client. Todo
@@ -97,11 +98,15 @@ concorrência num produto cuja fonte é um dump estático por natureza.
 
 A justificativa vigente está em D18.
 
-## D17 — Avaliação do juiz (2026-11-19)
-O juiz tem corpus próprio: 40 frases com gabarito (18 aceita, 14 rejeita,
-8 inconclusivo — incluindo casos sutis: namespace trocado, subrecurso≠recurso,
-extrapolação plausível). O harness `judge_eval` mede agreement com matriz de
-confusão 3x3. Modo fake (determinístico, derivado do gabarito) testa o
+## D17 — Avaliação do juiz (2026-11-19, revisada em 2026-12-10)
+O juiz tem corpus próprio: 44 frases com gabarito (13 aceita, 15 rejeita,
+16 inconclusivo). Casos sutis incluem namespace trocado, subrecurso≠recurso,
+extrapolação plausível, token legado condicional (P1), admissão de pods (P4) e
+hipóteses P6/P7/P8. O passo pode trazer `conditional_reason` opcional; garantia
+explícita sobre efeito condicional é rejeição, e hipótese apresentada como
+capacidade sem garantia é inconclusiva. P1 prova leitura de Secrets, não o
+conteúdo. O harness `judge_eval` mede agreement com
+matriz de confusão 3x3. Modo fake (determinístico, derivado do gabarito) testa o
 encanamento; o resultado real exige `TYPESAFE_API_KEY` e calibração separada
 da validação. Ajustar thresholds no mesmo corpus usado para reportar agreement
 gera overfitting. Alternativa: adotar o juiz sem medição. Custo: não haveria
@@ -123,3 +128,14 @@ manter o Jev como camada central. Custo: dependência paga de terceiro no caminh
 crítico e barreira de entrada para demo e avaliação. Nada foi removido:
 `judge`, o corpus, o harness e o modo fake gratuito continuam disponíveis.
 
+## D19 — Remediação restrita a rules, com prova completa (2026-12-10)
+O candidato só pode alterar a lista `rules` de Role/ClusterRole; todo o resto do
+dump precisa permanecer equivalente. A verificação usa `analyze_result` com
+busca completa e compara caminhos/crowns antes e depois: a crown alvo precisa
+desaparecer, nenhuma crown nova pode surgir, nenhuma rota de crown não-alvo pode
+ser ampliada e truncamento impede declarar convergência. Propostas inválidas não
+são gravadas; `--out` e `-last` nunca sobrescrevem arquivo existente. Dumps acima
+de 256 KiB são recusados antes do LLM; o contexto de system+user tem teto de
+512 KiB e a resposta pede `max_tokens=4096`. Alternativa: diff textual ou
+validação só por identidade de objetos (D12). Custo: menos liberdade para o LLM
+e recusa explícita de dumps grandes.

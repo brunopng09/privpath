@@ -46,6 +46,36 @@ def test_read_only_subject_has_no_crown():
     assert expansion.crowns == {}
 
 
+def test_p1_token_identity_is_conditional_on_legacy_secret():
+    """Ler Secrets não prova que exista um Secret de token da SA alvo."""
+    catalog = load([str(FIXTURES / "lab")])
+    expansion = expand(catalog, sa("payments-admin", "backend"))
+
+    crown, crown_step = expansion.crowns["secrets:kube-system"]
+    assert "leitura" in crown.detail
+    assert "conteúdo não é carregado" in crown.detail, (
+        "o crown não deve inferir credenciais a partir do nome do namespace"
+    )
+    assert "token de ServiceAccount" not in crown_step.detail
+    assert crown_step.primitive == "P1"
+
+    target = sa("payments-admin", "backend")
+    _, identity_step = expansion.identities[target.key]
+    assert identity_step.primitive == "P1"
+    assert identity_step.is_conditional
+    assert "se houver" in identity_step.detail
+    assert "não prova" in identity_step.conditional_reason
+
+
+def test_p2_exec_into_non_privileged_workload_does_not_claim_node_access():
+    catalog = load([str(FIXTURES / "lab")])
+    expansion = expand(catalog, sa("api-sa", "backend"))
+    assert sa("payments-admin", "backend").key in expansion.identities
+    assert "node-access" not in expansion.crowns, (
+        "o Deployment payments-api não é privilegiado; exec nele não deriva nó"
+    )
+
+
 def test_rolebinding_to_clusterrole_does_not_grant_cluster_scope():
     role = Role(
         name="secret-reader",

@@ -7,6 +7,7 @@ import httpx
 
 import privpath.explain as explain
 from privpath.catalog import Catalog
+from privpath.engine import AnalysisResult, analyze_result
 from privpath.llm import LLMClient, LLMConfig
 from privpath.model import (
     CLUSTER_ROLE,
@@ -88,6 +89,43 @@ def build_catalog() -> Catalog:
         source="teste",
     )
     return Catalog([exec_role, secrets_role], [exec_binding, secrets_binding], ["teste"], [workload])
+
+
+def build_conditional_catalog() -> Catalog:
+    """alice -> create clusterrolebindings (hipótese P6) -> cluster-admin."""
+    admin = Role(
+        name="cluster-admin",
+        kind=CLUSTER_ROLE,
+        rules=(
+            Rule(
+                verbs=frozenset({"*"}),
+                api_groups=frozenset({"*"}),
+                resources=frozenset({"*"}),
+            ),
+        ),
+        source="teste",
+    )
+    binder = Role(
+        name="binder",
+        kind=CLUSTER_ROLE,
+        rules=(
+            Rule(
+                verbs=frozenset({"create"}),
+                api_groups=frozenset({"rbac.authorization.k8s.io"}),
+                resources=frozenset({"clusterrolebindings"}),
+            ),
+        ),
+        source="teste",
+    )
+    binding = Binding(
+        name="alice-binder",
+        kind=CLUSTER_ROLE_BINDING,
+        role_ref_kind=CLUSTER_ROLE,
+        role_ref_name="binder",
+        subjects=(Subject(kind=USER, name="alice"),),
+        source="teste",
+    )
+    return Catalog([admin, binder], [binding], ["teste"])
 
 
 def make_args(subject: str = "user:alice", namespace: str | None = None) -> argparse.Namespace:
@@ -266,3 +304,97 @@ def test_explain_uses_injected_llm_client_and_sends_the_path(monkeypatch, capsys
     assert "evidence: ClusterRoleBinding/robot-secrets" in user
     assert "RoleBinding/alice-exec" in user
     assert "groundedness: 1.000" in output
+
+
+def test_explain_prompt_carries_conditional_reason_and_rule(monkeypatch, capsys):
+    use_catalog(monkeypatch, build_conditional_catalog())
+    client = FakeClient("O sujeito pode ligar cluster-admin a si mesmo [passo 1].")
+
+    code = explain.explain_command(make_args(), client=client)
+
+    output = capsys.readouterr().out
+    assert code == 0
+    assert len(client.calls) == 1
+    system, user = client.calls[0]
+    assert "conditional_reason:" in user
+    assert "P6 aproxima" in user
+    assert "HIPÓTESE" in system
+    assert "fato garantido" in system
+    assert "cond. :" in output
+
+
+def test_explain_incomplete_without_path_is_inconclusive_and_skips_llm(
+    monkeypatch, capsys
+):
+    use_catalog(monkeypatch, build_catalog())
+    monkeypatch.setattr(
+        explain,
+        "analyze_result",
+        lambda catalog, subject: AnalysisResult(
+            paths=[], complete=False, truncation_reasons=("max_depth",)
+        ),
+    )
+    client = FakeClient("não deveria ser chamado")
+
+    code = explain.explain_command(make_args(), client=client)
+
+    captured = capsys.readouterr()
+    assert code != 0
+    assert client.calls == []
+    assert "inconclusiva" in captured.out
+    assert "max_depth" in captured.out
+    assert "nenhum caminho de escalada encontrado" not in captured.out
+
+
+def test_explain_incomplete_without_path_needs_no_llm_configuration(
+    monkeypatch, capsys
+):
+    use_catalog(monkeypatch, build_catalog())
+    monkeypatch.setattr(
+        explain,
+        "analyze_result",
+        lambda catalog, subject: AnalysisResult(
+            paths=[], complete=False, truncation_reasons=("max_expansions",)
+        ),
+    )
+    monkeypatch.delenv("PRIVPATH_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("PRIVPATH_LLM_MODEL", raising=False)
+
+    code = explain.explain_command(make_args())
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "inconclusiva" in captured.out
+    assert "max_expansions" in captured.out
+    assert "PRIVPATH_LLM_API_KEY" not in captured.err
+
+
+def test_explain_incomplete_with_path_warns_and_does_not_claim_completeness(
+    monkeypatch, capsys
+):
+    catalog = build_conditional_catalog()
+    use_catalog(monkeypatch, catalog)
+    found = analyze_result(catalog, Subject(kind=USER, name="alice"))
+    assert found.paths
+    monkeypatch.setattr(
+        explain,
+        "analyze_result",
+        lambda catalog, subject: AnalysisResult(
+            paths=found.paths,
+            complete=False,
+            truncation_reasons=("max_paths",),
+        ),
+    )
+    client = FakeClient("O sujeito pode ligar cluster-admin a si mesmo [passo 1].")
+
+    code = explain.explain_command(make_args(), client=client)
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert len(client.calls) == 1
+    system, _ = client.calls[0]
+    assert "TRUNCADA" in system
+    assert "não" in system
+    assert "busca incompleta" in captured.out
+    assert "max_paths" in captured.out
+    assert "nenhum caminho" not in captured.out

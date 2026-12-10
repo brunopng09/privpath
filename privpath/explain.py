@@ -13,21 +13,12 @@ import re
 import sys
 from dataclasses import dataclass
 
-from .engine import EscalationPath, analyze
+from .engine import EscalationPath, analyze_result
 from .llm import LLMClient, LLMConfig, LLMConfigError, LLMError
-from .model import GROUP, SERVICE_ACCOUNT, USER, Subject
+from .model import Subject
 from .parser import load
-from .report import format_path
-
-SUBJECT_ALIASES = {
-    "user": USER,
-    "u": USER,
-    "group": GROUP,
-    "g": GROUP,
-    "sa": SERVICE_ACCOUNT,
-    "serviceaccount": SERVICE_ACCOUNT,
-    "service-account": SERVICE_ACCOUNT,
-}
+from .report import conditional_reason, format_path
+from .subjects import parse_subject
 
 ANCHOR_RE = re.compile(r"\[passo\s*(\d+)\]", re.IGNORECASE)
 BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
@@ -44,9 +35,18 @@ class ExplanationUnavailable(LLMError):
     o caminho e sair com código 3 (distinto de configuração ausente, código 2).
     """
 
-    def __init__(self, message: str, path: EscalationPath) -> None:
+    def __init__(
+        self,
+        message: str,
+        path: EscalationPath,
+        *,
+        complete: bool = True,
+        truncation_reasons: tuple[str, ...] = (),
+    ) -> None:
         super().__init__(message)
         self.path = path
+        self.complete = complete
+        self.truncation_reasons = truncation_reasons
 
 
 @dataclass(frozen=True)
@@ -89,26 +89,6 @@ class ExplanationValidation:
         if self.total == 0:
             return 0.0
         return self.valid_count / self.total
-
-
-def parse_subject(raw: str, namespace: str | None) -> Subject:
-    """Aceita "user:alice", "group:devs", "sa:api-sa" e "api-sa" (com -n)."""
-    if ":" in raw:
-        prefix, _, name = raw.partition(":")
-        kind = SUBJECT_ALIASES.get(prefix.lower())
-        if kind is None:
-            raise ValueError(f"sujeito inválido: {raw!r}. Use user:, group: ou sa:")
-    else:
-        kind, name = SERVICE_ACCOUNT, raw
-    if not name:
-        raise ValueError(f"sujeito inválido: {raw!r}")
-    if kind == SERVICE_ACCOUNT and not namespace:
-        raise ValueError("ServiceAccount exige -n <namespace>")
-    return Subject(
-        kind=kind,
-        name=name,
-        namespace=namespace if kind == SERVICE_ACCOUNT else None,
-    )
 
 
 def split_sentences(text: str) -> list[str]:
@@ -176,25 +156,36 @@ def format_validation(validation: ExplanationValidation) -> str:
     return "\n".join(lines)
 
 
-def build_system_prompt(step_count: int) -> str:
+def build_system_prompt(step_count: int, *, complete: bool = True) -> str:
     """Papel do LLM: explicar, em português, ancorando cada frase num passo."""
-    return (
+    rules = [
         "Você é um analista de RBAC de Kubernetes. Explique para um engenheiro "
         "de plataforma, em português e de forma objetiva, o caminho de escalada "
-        "de privilégio fornecido.\n"
-        "Regras obrigatórias:\n"
+        "de privilégio fornecido.",
+        "Regras obrigatórias:",
         "- Use APENAS os dados do caminho fornecidos. Não use conhecimento "
         "externo ao contexto e não invente permissões, recursos, nomes ou fatos "
-        "além dos listados.\n"
+        "além dos listados.",
         "- Cada frase deve citar o número do passo que a sustenta, no formato "
-        f"[passo N], com N entre 1 e {step_count}.\n"
+        f"[passo N], com N entre 1 e {step_count}.",
         "- Se uma conclusão depender de mais de um passo, cite todos os passos "
-        "relevantes na mesma frase, por exemplo [passo 1] e [passo 2].\n"
+        "relevantes na mesma frase, por exemplo [passo 1] e [passo 2].",
+        "- Um passo com 'conditional_reason' preenchido é uma HIPÓTESE: o efeito "
+        "descrito só ocorre se a condição se confirmar. Não trate esse efeito "
+        "como fato garantido; use linguagem condicional e mencione a condição "
+        "na mesma frase.",
         "- Se um fato não puder ser sustentado por um passo listado, não o "
-        "afirme.\n"
+        "afirme.",
         "- Não escreva título, lista, saudação ou conclusão; produza apenas a "
-        "explicação em prosa."
-    )
+        "explicação em prosa.",
+    ]
+    if not complete:
+        rules.append(
+            "- A busca que encontrou este caminho foi TRUNCADA/incompleta. Não "
+            "afirme que este é o único caminho, que não há outros, nem que a "
+            "análise esgotou todas as possibilidades."
+        )
+    return "\n".join(rules)
 
 
 def build_user_prompt(path: EscalationPath) -> str:
@@ -209,10 +200,12 @@ def build_user_prompt(path: EscalationPath) -> str:
         "Passos:",
     ]
     for index, step in enumerate(path.steps, start=1):
+        reason = conditional_reason(step)
         lines.append(f"[passo {index}] primitive: {step.primitive}")
         lines.append(f"  title: {step.title}")
         lines.append(f"  detail: {step.detail}")
         lines.append(f"  evidence: {step.evidence}")
+        lines.append(f"  conditional_reason: {reason or 'nenhuma'}")
     return "\n".join(lines)
 
 
@@ -228,11 +221,37 @@ def anchored_sentences(
 
 @dataclass(frozen=True)
 class ExplanationRun:
-    """Resultado do pipeline de explicação, antes de qualquer formatação."""
+    """Resultado do pipeline de explicação, antes de qualquer formatação.
+
+    ``complete`` e ``truncation_reasons`` vêm de ``engine.analyze_result``. Um
+    caminho conhecido numa busca incompleta pode ser explicado, mas a saída não
+    pode afirmar que não existem outros; a ausência de caminho nessa condição é
+    inconclusiva, não uma negativa.
+    """
 
     subject: Subject
     path: EscalationPath | None
     validation: ExplanationValidation | None = None
+    complete: bool = True
+    truncation_reasons: tuple[str, ...] = ()
+
+    @property
+    def inconclusive(self) -> bool:
+        """Sem caminho e com busca truncada: não se pode negar a existência."""
+        return self.path is None and not self.complete
+
+
+def truncation_text(reasons: tuple[str, ...]) -> str:
+    """Lista estável dos motivos de truncamento para a saída em texto."""
+    return ", ".join(reasons) if reasons else "limite de busca"
+
+
+def incomplete_notice(reasons: tuple[str, ...]) -> str:
+    """Aviso usado quando um caminho é explicado a partir de busca truncada."""
+    return (
+        f"aviso: busca incompleta ({truncation_text(reasons)}); a explicação "
+        "cobre apenas o caminho exibido e não prova ausência de outros caminhos."
+    )
 
 
 def run_explanation(
@@ -241,26 +260,36 @@ def run_explanation(
 ) -> ExplanationRun:
     """Roda o pipeline do `explain`: carregar, resolver, analisar, explicar, validar.
 
-    Devolve ``path=None`` quando não há caminho de escalada. Erros de uso
-    (``ValueError``) e de configuração/transporte do LLM (``LLMError``) sobem
-    para o chamador decidir como reportar — é o que permite ao juiz Jev
+    Devolve ``path=None`` quando não há caminho de escalada. Uma busca truncada
+    sem caminho também devolve ``path=None``, mas com ``complete=False``; nesse
+    estado o LLM não é chamado e o chamador deve reportar inconclusão. Erros de
+    uso (``ValueError``) e de configuração/transporte do LLM (``LLMError``)
+    sobem para o chamador decidir como reportar — é o que permite ao juiz Jev
     reaproveitar exatamente o mesmo pipeline.
     """
     catalog = load(args.paths)
     subject = parse_subject(args.subject, getattr(args, "namespace", None))
 
-    paths = analyze(catalog, subject)
-    if not paths:
-        return ExplanationRun(subject=subject, path=None)
+    result = analyze_result(catalog, subject)
+    if not result.paths:
+        return ExplanationRun(
+            subject=subject,
+            path=None,
+            complete=result.complete,
+            truncation_reasons=result.truncation_reasons,
+        )
 
-    path = min(paths, key=lambda candidate: (candidate.depth, candidate.crown.key))
+    path = min(
+        result.paths,
+        key=lambda candidate: (candidate.depth, candidate.crown.key),
+    )
 
     if client is None:
         client = LLMClient(LLMConfig.from_env())
 
     try:
         answer = client.chat(
-            system=build_system_prompt(path.depth),
+            system=build_system_prompt(path.depth, complete=result.complete),
             user=build_user_prompt(path),
         )
     except LLMConfigError:
@@ -268,9 +297,20 @@ def run_explanation(
     except LLMError as exc:
         # O caminho já é conhecido e não depende do LLM: preserva-o para que o
         # comando possa mostrá-lo mesmo quando a API está fora.
-        raise ExplanationUnavailable(str(exc), path) from exc
+        raise ExplanationUnavailable(
+            str(exc),
+            path,
+            complete=result.complete,
+            truncation_reasons=result.truncation_reasons,
+        ) from exc
     validation = validate_explanation(answer, path.depth)
-    return ExplanationRun(subject=subject, path=path, validation=validation)
+    return ExplanationRun(
+        subject=subject,
+        path=path,
+        validation=validation,
+        complete=result.complete,
+        truncation_reasons=result.truncation_reasons,
+    )
 
 
 def explain_command(
@@ -286,6 +326,8 @@ def explain_command(
         # de "LLM não configurado" (exit 2) e de "nenhum caminho" (exit 0).
         print(format_path(exc.path))
         print()
+        if not exc.complete:
+            print(incomplete_notice(exc.truncation_reasons))
         print(f"erro: explicação indisponível: {exc}", file=sys.stderr)
         return 3
     except (ValueError, LLMError) as exc:
@@ -293,10 +335,21 @@ def explain_command(
         return 2
 
     if run.path is None or run.validation is None:
+        if run.inconclusive:
+            print(
+                f"análise inconclusiva para {run.subject}: a busca, dentro dos "
+                "limites, não encontrou um resultado conclusivo, mas foi "
+                f"truncada ({truncation_text(run.truncation_reasons)}). A "
+                "ausência de caminhos não está provada."
+            )
+            return 1
         print(f"nenhum caminho de escalada encontrado para {run.subject}.")
         return 0
 
     print(format_path(run.path))
     print()
     print(format_validation(run.validation))
+    if not run.complete:
+        print()
+        print(incomplete_notice(run.truncation_reasons))
     return 0

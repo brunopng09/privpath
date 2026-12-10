@@ -22,5 +22,7 @@ USER appuser
 
 EXPOSE 8000
 
-# Bind em 0.0.0.0 para funcionar atrás do mapeamento de porta do Docker.
+# Bind em 0.0.0.0 dentro do container para funcionar atrás do mapeamento de
+# porta do Docker. Isso não adiciona autenticação nem define a exposição no
+# host; o compose publica apenas em 127.0.0.1.
 CMD ["python", "-m", "privpath", "serve", "fixtures/lab", "--host", "0.0.0.0", "--port", "8000"]

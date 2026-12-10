@@ -12,6 +12,11 @@ repetidos: repetir não os tornaria válidos.
 A injeção de `transport` existe para os testes: `httpx.MockTransport` permite
 exercitar o cliente inteiro sem rede. `_sleep` é injetável para que o teste do
 backoff não espere de verdade.
+
+Limites de contexto/custo: a soma de `system` + `user` é medida em bytes UTF-8
+e recusada acima de `MAX_CONTEXT_BYTES` (512 KiB) antes de qualquer transporte;
+o payload pede sempre `max_tokens=MAX_OUTPUT_TOKENS` (4096). Não há truncamento
+silencioso: acima do teto a chamada falha com `LLMError`.
 """
 
 from __future__ import annotations
@@ -33,6 +38,14 @@ MAX_RETRIES = 2
 BACKOFF_SECONDS = (1.0, 4.0)
 RETRY_AFTER_LIMIT_SECONDS = 30.0
 JITTER_SECONDS = 0.25
+
+# Limites de contexto/custo. O contexto é medido em bytes UTF-8 de system+user;
+# acima do teto a chamada é recusada ANTES de qualquer transporte. O teto é
+# explícito para que o comando nunca trunque o dump em silêncio. `max_tokens`
+# é conservador e explícito no payload: a resposta é um dump YAML, não prosa
+# longa, e o custo máximo precisa ser previsível.
+MAX_CONTEXT_BYTES = 512 * 1024
+MAX_OUTPUT_TOKENS = 4096
 
 
 class LLMError(RuntimeError):
@@ -79,6 +92,14 @@ class LLMClient:
         if not self.config.api_key or not self.config.model:
             raise LLMConfigError(CONFIG_ERROR)
 
+        context_bytes = len(system.encode("utf-8")) + len(user.encode("utf-8"))
+        if context_bytes > MAX_CONTEXT_BYTES:
+            raise LLMError(
+                "contexto do LLM excede o limite de "
+                f"{MAX_CONTEXT_BYTES} bytes UTF-8 (system+user={context_bytes}); "
+                "reduza o dump/evidências. Nada foi enviado ao transporte."
+            )
+
         url = f"{self.config.base_url.rstrip('/')}/chat/completions"
         payload = {
             "model": self.config.model,
@@ -87,6 +108,7 @@ class LLMClient:
                 {"role": "user", "content": user},
             ],
             "temperature": 0,
+            "max_tokens": MAX_OUTPUT_TOKENS,
         }
         headers = {
             "Authorization": f"Bearer {self.config.api_key}",

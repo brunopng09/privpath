@@ -44,6 +44,9 @@ python -m privpath analyze fixtures\lab
 python -m privpath analyze fixtures\lab -s sa:ci-runner -n backend
 python -m privpath analyze fixtures\lab --max-depth 3 --fail-on-find
 
+# rotas alternativas para a mesma crown e saída JSON (schema_version 1)
+python -m privpath analyze fixtures\lab --all-paths --json
+
 # interface web: grafo interativo e lista de caminhos (http://127.0.0.1:8000)
 python -m privpath serve fixtures\lab
 
@@ -60,6 +63,11 @@ python -m privpath remediate fixtures\lab -s sa:ci-runner -n backend -o corrigid
 python -m privpath judge fixtures\lab -s sa:ci-runner -n backend
 ```
 
+> **UI sem autenticação.** `serve` não autentica usuários e expõe o dump de
+> RBAC — material sensível (sujeitos, bindings, roles e workloads). O default
+> é `127.0.0.1:8000`; mantenha o acesso local ou em rede confiável. Bind em
+> `0.0.0.0` não adiciona autenticação.
+
 Saída do `analyze`:
 
 ```
@@ -68,10 +76,18 @@ serviceaccount/api-sa (ns backend)  ->  leitura de secrets em kube-system  (secr
      ganho : Deployment/payments-api (ns backend) roda com serviceaccount/payments-admin (ns backend)
      evid. : RoleBinding/dev-debug-binding (ns backend) -> Role/dev-debug (ns backend)
   2. [P1] lê secrets em kube-system (get)
-     ganho : credenciais do control plane
+     ganho : lê objetos Secret em kube-system; o conteúdo não está no dump analisado
      evid. : ClusterRoleBinding/payments-admin-binding -> ClusterRole/payments-admin
-     crown : tokens de ServiceAccount e credenciais de componentes do control plane
+     crown : leitura de Secrets em kube-system; o impacto depende dos objetos presentes
 ```
+
+Passos condicionais exibem uma linha `cond. : ...`; a condição não é um fato
+garantido pelo motor. `analyze --json` (versão 1) traz `complete` e
+`truncation_reasons` (globais e por sujeito) e os `limits` usados na busca; com
+`--fail-on-find`, sai 2 quando não há caminho mas a busca foi truncada
+(inconclusiva). `--all-paths` enumera rotas alternativas para a mesma crown; o
+default continua sendo um caminho por crown. `who-can --json` e `can --json`
+também retornam grants e regras em JSON versão 1.
 
 Gerar o dump a partir de um cluster próprio:
 
@@ -129,7 +145,10 @@ remediações. O código divide a explicação em frases e exige que cada uma ci
 um passo existente no formato
 `[passo N]`. Frases sem âncora válida são descartadas e entram no denominador
 de `groundedness` (frases válidas / total). Essa métrica mede disciplina de
-citação, não veracidade semântica.
+citação, não veracidade semântica. Passos com `conditional_reason` entram no
+prompt como hipótese: o texto não pode tratar o efeito condicional como fato
+garantido. Se a busca foi truncada, `explain` e `judge` avisam e não concluem
+que não existem outros caminhos.
 
 ## Remediação
 
@@ -143,39 +162,46 @@ precisam sumir, não apenas o menor.
 
 Loop (no máximo 3 iterações, ajustável com `--max-iterations`):
 
-1. Propõe — o LLM recebe o dump YAML inteiro mais o caminho (passos e
-   evidências) e devolve o dump inteiro corrigido em um bloco ` ```yaml `. A
-   instrução é remover/apertar só as permissões que causam o caminho e manter
-   todos os demais objetos, namespaces e subjects.
-2. Valida antes de reexecutar — o YAML precisa parsear; o multiset de
-   `(kind, namespace, name)` tem que ser idêntico ao original (o fix remove
-   permissões, **não** objetos); e o sujeito-alvo continua presente como
-   `subject` de algum binding.
+1. Propõe — o LLM recebe o dump YAML inteiro mais os caminhos (passos e
+   evidências) e devolve o dump inteiro corrigido em um bloco ` ```yaml `.
+2. Valida o contrato antes de reexecutar — o YAML precisa parsear; o multiset
+   de `(kind, namespace, name)` tem que ser idêntico ao original; o
+   sujeito-alvo continua como `subject` de algum binding; e **somente** a
+   lista `rules` de Role/ClusterRole pode mudar. Metadata, labels, subjects,
+   roleRef, workloads e o envelope de `kind: List` precisam permanecer iguais.
 3. Reexecuta — o YAML proposto é gravado em arquivo temporário, carregado
-   pelo mesmo `parser.load` e analisado pelo mesmo motor BFS, para o mesmo
-   sujeito.
-4. Prova — só há convergência quando a análise reexecutada devolve 0 caminhos
-   para o crown alvo. Aí o `--out` é gravado e o relatório imprime
+   pelo mesmo `parser.load` e analisado pelo mesmo motor, para o mesmo
+   sujeito, com busca **completa** e comparação de caminhos/crowns antes e
+   depois.
+4. Prova — só há convergência quando a busca reexecutada termina completa,
+   devolve 0 caminhos para o crown alvo, não cria crown nova e não amplia
+   rotas para crowns não-alvo. Aí o `--out` é gravado e o relatório imprime
    `análise reexecutada: 0 caminhos para <crown>`. Se ainda houver caminho, a
-   proposta vira o novo ponto de partida da próxima iteração.
+   proposta validada vira o novo ponto de partida da próxima iteração.
 
 Proteções:
 
 - o dump original **nunca** é sobrescrito; se o `--out` já existir, o comando
   recusa com mensagem clara (não existe `--force`);
-- o arquivo final é sempre o YAML que passou nas validações **e** na
+- `-last` também é criado de forma exclusiva: um `-last` preexistente não é
+  sobrescrito, e uma resposta inválida ou não analisável **não** vira último
+  estado;
+- o arquivo final é sempre o YAML que passou no contrato **e** na prova por
   reexecução — nunca um diff textual aplicado às cegas;
-- se as iterações acabarem sem convergir, o último estado tentado vai para
-  um arquivo irmão com sufixo `-last` (ex.: `remediated-last.yaml`), o
-  relatório diz isso explicitamente e o exit é 1.
+- dumps acima de 256 KiB (UTF-8) são recusados antes da chamada ao LLM; o
+  cliente também recusa contexto `system+user` acima de 512 KiB e pede
+  `max_tokens=4096`.
 
-Exit codes: `0` convergiu e provou; `1` não convergiu (nada é gravado em
-`--out`); `2` falta de configuração do LLM (`PRIVPATH_LLM_BASE_URL`,
-`PRIVPATH_LLM_API_KEY`, `PRIVPATH_LLM_MODEL`) ou recusa de sobrescrita.
+Exit codes: `0` convergiu e provou; `1` não convergiu, ou a análise inicial já
+estava truncada (nada é gravado em `--out`); `2` falta de configuração do LLM,
+erro de uso/arquivo, recusa de sobrescrita ou limite de dump/contexto.
 
-Limitações: o LLM pode corrigir o caminho pedido e **criar outro** para o
-mesmo crown; a convergência depende da reexecução do motor. Crowns diferentes
-do escolhido não são remediados nem verificados nesta execução.
+Limitações: a busca da remediação tem limites explícitos de profundidade,
+caminhos e expansões. Se algum limite truncar a análise, o comando não declara
+convergência. Crowns diferentes do escolhido podem permanecer se já existiam;
+uma crown nova ou rota nova para crown não-alvo reprova a proposta. O resultado
+é uma prova sobre o dump carregado e o sujeito analisado, não sobre o cluster
+inteiro.
 
 ## Resiliência
 
@@ -205,7 +231,9 @@ preso a uma espera arbitrária da API).
 - **`explain`** — o caminho é encontrado pelo motor **antes** do LLM. Se a API
   falhar depois de configurada, o comando imprime o caminho completo
   (`format_path`), reporta o erro no `stderr` e sai com **3**. Nada de
-  explicação parcial é impresso como se fosse completa.
+  explicação parcial é impresso como se fosse completa. Se a busca já estiver
+  truncada, o aviso acompanha o caminho; sem caminho e com busca incompleta, o
+  comando não chama o LLM, diz que a análise é inconclusiva e sai com **1**.
 - **`remediate`** — falha de API numa iteração é registrada como
   `iteração N falhou: <erro>` e **não** descarta o último YAML já validado. Se
   ainda houver orçamento de iterações, o loop tenta a próxima. Sem nenhuma
@@ -213,17 +241,18 @@ preso a uma espera arbitrária da API).
   estado" do LLM) e o exit é **1**; com propostas mas sem convergência, o
   `-last` contém a última proposta e o exit também é **1**. Sucesso continua
   exigindo `0 caminhos` na reexecução do motor — nunca é fabricado.
-- **`judge`** (recurso opcional) — mantém o comportamento existente: falha de
-  transporte do LLM ou do Jev é erro de execução (exit 2), sem julgamento
-  parcial.
+- **`judge`** (recurso opcional) — falha de transporte do LLM ou do Jev é erro
+  de execução (exit 2), sem julgamento parcial. Busca truncada sem caminho não
+  vira “nenhum caminho”: o comando sai com **1** sem chamar o Jev; com caminho,
+  o julgamento é produzido e acompanhado do aviso de busca incompleta.
 
 ### Exit codes
 
 | código | significado |
 |---|---|
-| `0` | sucesso: análise/explicação produzida, remediação convergiu e foi provada, ou nenhum caminho encontrado |
-| `1` | resultado negativo: caminho encontrado com `--fail-on-find`, ação negada no `can`, `eval` abaixo do gate, ou remediação sem convergência comprovada |
-| `2` | erro de uso, arquivo ou configuração (inclusive LLM ou juiz opcional não configurados); nenhuma chamada de rede é tentada por falta de configuração |
+| `0` | sucesso: análise/explicação produzida, remediação convergiu e foi provada, ou busca completa sem caminho |
+| `1` | resultado negativo ou inconclusivo: caminho encontrado com `--fail-on-find`, ação negada no `can`, `eval` abaixo do gate, remediação sem convergência comprovada, ou `explain`/`judge` sem caminho numa busca truncada |
+| `2` | erro de uso, sujeito inválido, arquivo ou configuração (inclusive LLM ou juiz opcional não configurados); nenhuma chamada de rede é tentada por falta de configuração |
 | `3` | LLM **configurado**, mas indisponível durante o `explain`; o caminho determinístico já foi impresso e a explicação não foi produzida |
 
 ## Juiz semântico (Jev) — opcional
@@ -240,9 +269,10 @@ privpath/
   model.py       semântica de Rule (wildcards, subrecursos, resourceNames, URLs)
   parser.py      YAML -> objetos (aceita kind: List do kubectl) + workloads
   catalog.py     índice, agregação de ClusterRole, permissões efetivas
-  primitives.py  os 10 primitivos de escalada + crown jewels
-  engine.py      BFS de menor caminho, um caminho por crown por sujeito
+  primitives.py  os 10 primitivos de escalada + crown jewels (passos condicionais)
+  engine.py      BFS de menor caminho; default um caminho por crown, --all-paths para rotas alternativas
   report.py      formatação da saída
+  subjects.py    parse de sujeito compartilhado pela CLI, explain e judge
   eval.py        harness de avaliação (precision/recall/FP rate/tempo)
   webapp.py      interface web (FastAPI + Jinja2 + Cytoscape local)
   llm.py         cliente LLM compatível com OpenAI (transporte injetável)
@@ -266,14 +296,14 @@ docs/              resultados do smoke e documentação do Jev
 
 | # | Permissão | O que ganha |
 |---|---|---|
-| P1 | `get`/`list` secrets | token de ServiceAccount, credenciais |
-| P2 | `create pods/exec` | identidade da SA que roda o pod |
-| P3 | `create serviceaccounts/token` | token de qualquer SA do namespace |
-| P4 | `create pods` | qualquer SA do namespace + pod privilegiado → nó |
+| P1 | `get`/`list` secrets | leitura de Secrets; token de ServiceAccount só é condicional à existência de um Secret de token legado (o dump não carrega Secrets) |
+| P2 | `create pods/exec` | identidade da SA do workload; `node-access` só quando o workload é marcado com hostPath/hostNetwork/hostPID/hostIPC/privileged, ainda condicional ao runtime e à admissão |
+| P3 | `create serviceaccounts/token` | token de uma SA conhecida no namespace (presente no dump) |
+| P4 | `create pods` | identidade de uma SA conhecida no namespace; `node-access` condicional ao PodSecurity/admissão |
 | P5 | `create deployments/daemonsets/statefulsets/cronjobs/jobs` | idem P4 |
-| P6 | `create rolebindings` / `clusterrolebindings` | permissões de qualquer role |
-| P7 | `bind` / `escalate` em roles/clusterroles | idem P6 |
-| P8 | `update`/`patch` em roles/clusterroles | reescreve a própria permissão |
+| P6 | `create rolebindings` / `clusterrolebindings` | permissões de roles como **hipótese condicional**, não escolha garantida de qualquer role |
+| P7 | `bind` / `escalate` em roles/clusterroles | hipótese condicional; `escalate` sem `update`/`patch` não garante gravar a role elevada |
+| P8 | `update`/`patch` em roles/clusterroles | hipótese condicional; sem `escalate` não há garantia de acrescentar permissões além das atuais |
 | P9 | `impersonate` | vira outra identidade |
 | P10 | `get nodes/proxy` | fala direto com a kubelet |
 
@@ -288,11 +318,16 @@ docs/              resultados do smoke e documentação do Jev
   primitivo **errar em silêncio** (dois bugs reais dessa família, corrigidos).
 - **Subrecurso não é recurso.** `create pods/exec` não implica `create pods`, e
   `pods/*` cobre `pods/exec`.
-- **`resourceNames` exige match exato.**
+- **`resourceNames` exige match exato** para verbos em que o nome do objeto é
+  conhecido. `create` e `deletecollection` não são restringidos por
+  `resourceNames` (o nome não chega ao authorizer), como no RBAC do Kubernetes.
 - **Recursos cluster-scoped exigem grant cluster-scoped** (`nodes`,
   `clusterroles`, `namespaces`, `nodes/proxy`, …): RoleBinding não os concede,
   e regras mistas são divididas — só a parte namespaced vale num namespace.
-- **Agregação resolvida em ponto fixo limitado** (5 passadas).
+- **Agregação:** `clusterRoleSelectors` são OR entre si; `matchLabels` e
+  `matchExpressions` dentro do mesmo seletor são AND. Operadores suportados:
+  `In`, `NotIn`, `Exists` e `DoesNotExist` (`NotIn` também casa quando a chave
+  não existe). Resolução em ponto fixo limitado (5 passadas).
 - **Referência a role ausente vira warning**, não exceção (dump parcial é comum).
 - **P10 dispara pelos dois caminhos reais**: `nonResourceURLs /nodes/proxy` e
   subrecurso `nodes/proxy` (como na ClusterRole `system:node-proxy`); o
@@ -300,22 +335,29 @@ docs/              resultados do smoke e documentação do Jev
 
 ## Limitações declaradas
 
-- **P4/P5 assumem que o pod privilegiado é permitido.** PodSecurity Admission e
-  webhooks podem bloquear na prática. O relatório diz isso no próprio passo —
-  o analisador reporta **capacidade de RBAC**, não execução garantida.
-- **P2 assume que existe workload rodando com a SA.** É a pior hipótese padrão da
-  literatura; sem isso, `pods/exec` seria inofensivo.
-- **P6 é sobre-aproximação:** assume que `create rolebindings` permite ligar
-  qualquer role do namespace (no K8s real, permissões que você não tem exigem
-  `bind`). Escolha de pior caso — ver `decisoes.md` (D7).
+- **P1 não prova token de ServiceAccount.** O dump carrega RBAC e workloads,
+  não Secrets: a leitura de Secrets é provada; o token só existe se houver um
+  Secret de token legado, e clusters modernos usam tokens projetados.
+- **P4/P5 provam identidade, não acesso ao nó.** Criar pods/workloads permite
+  rodar com a SA escolhida; `node-access` depende de o workload ser admitido
+  com hostPath/hostNetwork/hostPID/hostIPC/privileged. PodSecurity Admission e
+  webhooks podem bloquear na prática.
+- **P2 só deriva `node-access` de workload marcado.** Sem um workload no dump
+  com configuração de host/privileged, `pods/exec` fornece apenas a identidade
+  da SA; o dump é parcial e pode não listar o workload relevante.
+- **P6/P7/P8 são aproximações condicionais:** o motor não verifica `bind`
+  por alvo nem a prevenção de privilege escalation do RBAC. A escolha de
+  qualquer role (P6/P7) e o ganho por `update`/`patch` sem `escalate` (P8)
+  ficam marcados com `conditional_reason`; não são permissões garantidas —
+  ver `decisoes.md` (D7, D19).
 - **Dump parcial subestima caminhos** (D9): o motor só conhece SAs presentes em
-  bindings/workloads do dump.
+  bindings/workloads do dump e não carrega Secrets.
 - Groundedness e veracidade: consulte a [fronteira de decisão](#fronteira-de-decisao)
   (D11).
-- **Remediação valida identidade de objetos, não conteúdo**: campos fora de
-  `rules` (ex.: `serviceAccountName` de workload) podem ser alterados sem
-  reprovação, salvo efeito no crown alvo (D12). Sobre-restrição de permissões
-  legítimas é aceita.
+- **Remediação só altera `rules` de Role/ClusterRole**: o contrato rejeita
+  mudanças fora disso e exige busca completa na prova. Ela não valida o
+  conteúdo semântico de workloads nem garante que o dump represente o cluster
+  inteiro; sobre-restrição de permissões legítimas é aceita (D19).
 - Associação **User → Group** não é modelada (só bindings diretos em Group).
 - `resourceNames` não suporta wildcard.
 - Nenhuma leitura de estado em runtime: tudo vem do YAML.
@@ -326,9 +368,11 @@ docs/              resultados do smoke e documentação do Jev
 python -m privpath eval fixtures\corpus
 ```
 
-O corpus tem 24 cenários: 8 safe (0 saltos), 8 single-hop (1 salto) e 8
-multi-hop (2 saltos). O gabarito deriva das regras, não da saída do motor. P7
-não ancora o gabarito: as regras não fixam se `bind`/`escalate` tem escopo
+O corpus tem 24 cenários sintéticos: 8 safe (0 saltos), 8 single-hop (1 salto)
+e 8 multi-hop (2 saltos). O gabarito é derivado das regras P1–P10, não da saída
+do motor; o `eval` é um gate de regressão contra esse corpus, não validação
+independente nem medida de precisão/recall gerais em clusters reais. P7 não
+ancora o gabarito: as regras não fixam se `bind`/`escalate` tem escopo
 cluster-wide ou namespaced, então nenhum cenário depende exclusivamente desse
 primitivo. Consulte também o [relatório do corpus](fixtures/corpus/REPORT.md).
 
@@ -340,10 +384,15 @@ fp_rate    : 0.000 (0/8 cenários safe com path)
 tempo médio: ~3 ms por cenário
 ```
 
+`precisão` e `recall` são calculadas por crown (crowns corretos / crowns
+reportados e crowns corretos / crowns esperados); o `fp_rate` usa os 8 cenários
+safe como denominador. Os valores acima descrevem apenas este corpus e este
+gabarito, não dados externos.
+
 O `eval` também roda com `--json` (saída estruturada) e `--tolerant` (exit 0
 mesmo com falha, para CI informativo). Sem `--tolerant`, exit 1 se qualquer
-métrica cair. Esse gate já roda no CI para pushes em `main` e pull requests.
-A suíte pytest contém 171 testes.
+métrica cair. O CI roda a suíte pytest, o gate do corpus e o harness fake do
+juiz; os steps têm labels genéricos e o número de testes não é fixado aqui.
 
 ## Resultados reais do pipeline de IA (`deepseek-chat`)
 
@@ -361,7 +410,9 @@ Smoke executado com a API real do DeepSeek (`temperature=0`), em
 O smoke usou uma amostra pequena: cinco sujeitos, com caminhos de 1–2 saltos.
 O prompt já fornece os rótulos `[passo N]`, o caminho e o dump. Interprete
 `groundedness` conforme a [fronteira de decisão](#fronteira-de-decisao). Não
-houve erro de API, timeout ou recusa durante a coleta.
+houve erro de API, timeout ou recusa durante a coleta. Os números são
+históricos daquela execução; o contrato atual de remediação está na seção
+[Remediação](#remediação).
 
 ## Próximo passo
 
@@ -397,11 +448,16 @@ powershell -ExecutionPolicy Bypass -File .\demo.ps1
 .\.venv\Scripts\python.exe -m privpath serve fixtures\lab
 ```
 
-Default: `127.0.0.1:8000`. Para expor em outra interface/porta:
+Default: `127.0.0.1:8000` (loopback). Para outra porta local:
 
 ```powershell
-.\.venv\Scripts\python.exe -m privpath serve fixtures\lab --host 0.0.0.0 --port 8000
+.\.venv\Scripts\python.exe -m privpath serve fixtures\lab --port 8080
 ```
+
+A UI não tem autenticação. Não a exponha em interfaces públicas: bind fora do
+loopback não adiciona autenticação e entrega o dump de RBAC a quem alcançar a
+porta. Acesso remoto, se necessário, exige controle externo (rede confiável e
+proxy/túnel com autenticação); o PrivPath não fornece essa proteção.
 
 ### Docker
 
@@ -409,8 +465,14 @@ Default: `127.0.0.1:8000`. Para expor em outra interface/porta:
 docker compose up --build
 ```
 
-Depois abra **http://localhost:8000**. A imagem escuta em `0.0.0.0:8000`,
-roda como usuário não-root e serve `fixtures/lab`; `Ctrl+C` encerra.
+Depois abra **http://localhost:8000**. O Compose publica a porta apenas em
+`127.0.0.1` do host; a imagem roda como usuário não-root e serve `fixtures/lab`;
+`Ctrl+C` encerra.
+
+Dentro do container, a imagem escuta em `0.0.0.0:8000`, necessário para o
+mapeamento de porta do Docker. Esse bind não adiciona autenticação: a UI não
+autentica usuários e o dump de RBAC é material sensível. Não publique a porta
+fora do loopback.
 
 > A UI não carrega nada de CDN em runtime: o Cytoscape (e demais assets) é
 > servido localmente pela própria aplicação. A demo funciona offline.
@@ -419,5 +481,7 @@ Para subir sem Compose:
 
 ```powershell
 docker build -t privpath-demo .
-docker run --rm -p 8000:8000 privpath-demo
+docker run --rm -p 127.0.0.1:8000:8000 privpath-demo
 ```
+
+O `-p 127.0.0.1:8000:8000` mantém a mesma restrição ao loopback do host.

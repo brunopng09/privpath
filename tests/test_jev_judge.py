@@ -12,6 +12,7 @@ import pytest
 import privpath.explain as explain
 import privpath.jev_judge as jev
 from privpath.catalog import Catalog
+from privpath.engine import analyze_result as engine_analyze_result
 from privpath.model import (
     CLUSTER_ROLE,
     CLUSTER_ROLE_BINDING,
@@ -37,7 +38,7 @@ STEPS = [
     Step(
         primitive="P1",
         title="lê secrets em kube-system",
-        detail="credenciais do control plane",
+        detail="lê Secrets em kube-system; o conteúdo não está no dump analisado",
         evidence="ClusterRoleBinding/robot-secrets -> ClusterRole/kube-reader",
     ),
 ]
@@ -189,6 +190,7 @@ def test_judge_phrases_sends_one_call_with_all_questions():
         "frase": "A SA executa no pod [passo 1].",
         "passos_citados": [1],
         "pergunta": jev.JEV_QUESTION,
+        "regra_condicional": jev.JEV_CONDITIONAL_RULE,
     }
     assert questions["q1"].instructions["passos_citados"] == [2]
     assert questions["q0"].criteria["true"] == jev.JEV_TRUE
@@ -201,8 +203,26 @@ def test_judge_phrases_sends_one_call_with_all_questions():
         "title": STEPS[0].title,
         "detail": STEPS[0].detail,
         "evidence": STEPS[0].evidence,
+        "conditional_reason": None,
     }
     assert state["passos"][1]["primitive"] == "P1"
+
+
+def test_build_state_carries_each_step_conditional_reason():
+    conditional = Step(
+        primitive="P1",
+        title="lê secrets em backend",
+        detail="token de ServiceAccount só com Secret legado",
+        evidence="RoleBinding/secret-reader",
+        conditional_reason="Secret legado pode não existir",
+    )
+
+    state = jev.build_state([STEPS[0], conditional])
+
+    assert [entry["conditional_reason"] for entry in state["passos"]] == [
+        None,
+        "Secret legado pode não existir",
+    ]
 
 
 def test_judge_phrases_without_sentences_never_calls_the_client():
@@ -312,6 +332,62 @@ def test_judge_command_without_path_is_not_an_error(monkeypatch, capsys):
     assert code == 0
     assert "nenhum caminho" in captured.out.lower()
     assert judge.calls == []
+
+
+def test_judge_command_incomplete_without_path_does_not_claim_absence(
+    monkeypatch, capsys
+):
+    use_catalog(monkeypatch, build_catalog())
+    monkeypatch.setattr(
+        explain,
+        "analyze_result",
+        lambda catalog, subject: SimpleNamespace(
+            paths=[], complete=False, truncation_reasons=("max_depth",)
+        ),
+    )
+    judge = FakeJudgeClient([])
+
+    code = jev.judge_command(
+        make_args(), judge_client=judge, llm_client=FakeLLMClient("")
+    )
+
+    captured = capsys.readouterr()
+    assert code != 0
+    assert "inconclusivo" in captured.out.lower()
+    assert "nenhum caminho de escalada encontrado" not in captured.out.lower()
+    assert "max_depth" in captured.out
+    assert judge.calls == []
+
+
+def test_judge_command_warns_when_path_comes_from_incomplete_search(
+    monkeypatch, capsys
+):
+    catalog = build_catalog()
+    use_catalog(monkeypatch, catalog)
+    found = engine_analyze_result(catalog, Subject(kind=USER, name="alice"))
+    assert found.paths
+    monkeypatch.setattr(
+        explain,
+        "analyze_result",
+        lambda catalog, subject: SimpleNamespace(
+            paths=found.paths,
+            complete=False,
+            truncation_reasons=("max_paths",),
+        ),
+    )
+    answer = "A ServiceAccount executa no pod [passo 1]."
+    judge = FakeJudgeClient([0.91])
+
+    code = jev.judge_command(
+        make_args(), judge_client=judge, llm_client=FakeLLMClient(answer)
+    )
+
+    output = capsys.readouterr().out
+    assert code == 0
+    assert "busca incompleta" in output
+    assert "max_paths" in output
+    assert "não prova ausência" in output
+    assert len(judge.calls) == 1
 
 
 # ------------------------------------------------------------- configuração

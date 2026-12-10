@@ -10,10 +10,12 @@ from .model import (
     ROLE,
     Binding,
     Grant,
+    LabelSelector,
     Role,
     Rule,
     Subject,
     Workload,
+    is_cluster_scoped_resource,
 )
 
 
@@ -25,13 +27,23 @@ def _union_rules(*groups: tuple[Rule, ...]) -> tuple[Rule, ...]:
     return tuple(seen)
 
 
-def _labels_match(labels: dict[str, str], selectors: tuple[dict[str, str], ...]) -> bool:
-    """Todos os selectors precisam casar (AND entre selectors, AND entre labels)."""
-    for selector in selectors:
-        for key, value in selector.items():
-            if labels.get(key) != value:
-                return False
-    return True
+def _selector_matches(labels: dict[str, str], selector: object) -> bool:
+    if isinstance(selector, LabelSelector):
+        return selector.matches(labels)
+    if isinstance(selector, dict):
+        # Compatibilidade com a representação antiga: matchLabels achatado.
+        # O parser atual sempre entrega LabelSelector; isto evita AttributeError
+        # para quem constrói Role diretamente em código.
+        return all(labels.get(key) == value for key, value in selector.items())
+    raise ValueError(
+        "seletor de agregação inválido: esperado LabelSelector; "
+        f"recebido {type(selector).__name__}"
+    )
+
+
+def _aggregation_matches(labels: dict[str, str], selectors: tuple) -> bool:
+    """`clusterRoleSelectors` são OR; dentro de cada seletor, AND."""
+    return any(_selector_matches(labels, selector) for selector in selectors)
 
 
 class Catalog:
@@ -76,7 +88,7 @@ class Catalog:
                     for other in self.roles
                     if other.is_cluster_role
                     and other is not role
-                    and _labels_match(other.labels, role.aggregation_selectors)
+                    and _aggregation_matches(other.labels, role.aggregation_selectors)
                 ]
                 merged = _union_rules(role.rules, *contributors)
                 if merged != role.rules:
@@ -199,12 +211,16 @@ class Catalog:
         """Grants que autorizam a ação. Lista vazia = negado.
 
         Um grant cluster-wide vale em qualquer namespace; um grant de namespace
-        só vale naquele namespace.
+        só vale naquele namespace. Recursos cluster-scoped (nodes,
+        nodes/proxy, namespaces, ...) nunca são autorizados por grant de
+        namespace, igual a ``primitives.allowed``.
         """
+        cluster_only = is_cluster_scoped_resource(resource)
         allowed: list[Grant] = []
         for grant in self.grants_for(subject):
-            if grant.scope != CLUSTER_SCOPE and namespace != grant.scope:
-                continue
+            if grant.scope != CLUSTER_SCOPE:
+                if namespace != grant.scope or cluster_only:
+                    continue
             if grant.allows(verb, resource, api_group, resource_name):
                 allowed.append(grant)
         return allowed

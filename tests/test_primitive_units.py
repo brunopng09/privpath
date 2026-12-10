@@ -316,6 +316,139 @@ def test_p8_update_or_patch_clusterroles_grants_cluster_wide_wildcard(verb: str)
     )
 
 
+@pytest.mark.parametrize("verb", ["update", "patch"])
+def test_p8_role_edit_without_escalate_is_conditional(verb: str) -> None:
+    """P8 sem escalate: o wildcard sintético é hipótese, não prova."""
+    editor = namespaced_role(
+        "role-editor", "team-a", rule((verb,), ("roles",), api_groups=(RBAC,))
+    )
+    binding = role_binding("role-editor-binding", "team-a", editor, sa("attacker", "team-a"))
+
+    expansion = expand(catalog_of([editor], [binding]), sa("attacker", "team-a"))
+
+    wildcard = allowed(expansion.grants, "create", "pods", "team-a")
+    assert wildcard is not None
+    assert wildcard.is_conditional, "update/patch de Role sem escalate não é prova"
+    assert "escalate" in wildcard.conditional_reason.lower()
+
+    _, step = expansion.crowns["node-access"]
+    assert step.is_conditional
+    assert "P8" in step.conditional_reason
+
+
+@pytest.mark.parametrize("verb", ["update", "patch"])
+def test_p8_clusterrole_edit_without_escalate_is_not_proven(verb: str) -> None:
+    """P8 em ClusterRole sem escalate não vira crown/passo provado."""
+    editor = cluster_role(
+        "clusterrole-editor", rule((verb,), ("clusterroles",), api_groups=(RBAC,))
+    )
+    binding = cluster_binding(
+        "clusterrole-editor-binding", editor, sa("attacker", "team-a")
+    )
+
+    expansion = expand(catalog_of([editor], [binding]), sa("attacker", "team-a"))
+
+    wildcard = allowed(expansion.grants, "create", "pods")
+    assert wildcard is not None
+    assert wildcard.is_conditional
+    assert "escalate" in wildcard.conditional_reason.lower()
+
+    assert "cluster-admin" in expansion.crowns
+    _, step = expansion.crowns["cluster-admin"]
+    assert step.is_conditional, "cluster-admin derivado de P8 sem escalate é hipótese"
+    assert "escalate" in step.conditional_reason.lower()
+
+
+@pytest.mark.parametrize("verb", ["update", "patch"])
+def test_p8_clusterrole_edit_with_escalate_is_proven(verb: str) -> None:
+    """P8 com escalate explícito permite elevar e o wildcard é prova."""
+    editor = cluster_role(
+        "clusterrole-editor",
+        rule((verb,), ("clusterroles",), api_groups=(RBAC,)),
+        rule(("escalate",), ("clusterroles",), api_groups=(RBAC,)),
+    )
+    binding = cluster_binding(
+        "clusterrole-editor-binding", editor, sa("attacker", "team-a")
+    )
+
+    expansion = expand(catalog_of([editor], [binding]), sa("attacker", "team-a"))
+
+    wildcard = allowed(expansion.grants, "create", "pods")
+    assert wildcard is not None
+    assert not wildcard.is_conditional
+    assert "cluster-admin" in expansion.crowns
+    _, step = expansion.crowns["cluster-admin"]
+    assert step.conditional_reason is None
+
+
+def test_p8_role_edit_with_conditional_p6_escalate_keeps_p6_and_p8_reasons() -> None:
+    """Escalate derivado de P6 não prova P8; as duas hipóteses permanecem."""
+    attacker = sa("attacker", "team-a")
+    editor = namespaced_role(
+        "role-editor", "team-a", rule(("update",), ("roles",), api_groups=(RBAC,))
+    )
+    binder = namespaced_role(
+        "binder", "team-a", rule(("create",), ("rolebindings",), api_groups=(RBAC,))
+    )
+    escalator = cluster_role(
+        "escalator", rule(("escalate",), ("roles",), api_groups=(RBAC,))
+    )
+    bindings = [
+        role_binding("role-editor-binding", "team-a", editor, attacker),
+        role_binding("binder-binding", "team-a", binder, attacker),
+    ]
+
+    expansion = expand(
+        catalog_of([editor, binder, escalator], bindings), attacker
+    )
+
+    wildcard = allowed(expansion.grants, "create", "pods", "team-a")
+    assert wildcard is not None
+    assert wildcard.is_conditional, "escalate condicional não resolve a hipótese de P8"
+    assert "P6" in wildcard.conditional_reason
+    assert "P8" in wildcard.conditional_reason
+
+    _, step = expansion.crowns["node-access"]
+    assert step.is_conditional
+    assert "P6" in step.conditional_reason
+    assert "P8" in step.conditional_reason
+
+
+def test_p8_clusterrole_edit_with_conditional_p6_escalate_keeps_p6_and_p8_reasons() -> None:
+    """Idem para ClusterRole: escalate via P6 condicional mantém P6 + P8."""
+    attacker = sa("attacker", "team-a")
+    editor = cluster_role(
+        "clusterrole-editor",
+        rule(("update",), ("clusterroles",), api_groups=(RBAC,)),
+    )
+    crb_writer = cluster_role(
+        "crb-writer",
+        rule(("create",), ("clusterrolebindings",), api_groups=(RBAC,)),
+    )
+    escalator = cluster_role(
+        "escalator", rule(("escalate",), ("clusterroles",), api_groups=(RBAC,))
+    )
+    bindings = [
+        cluster_binding("clusterrole-editor-binding", editor, attacker),
+        cluster_binding("crb-writer-binding", crb_writer, attacker),
+    ]
+
+    expansion = expand(
+        catalog_of([editor, crb_writer, escalator], bindings), attacker
+    )
+
+    wildcard = allowed(expansion.grants, "create", "pods")
+    assert wildcard is not None
+    assert wildcard.is_conditional
+    assert "P6" in wildcard.conditional_reason
+    assert "P8" in wildcard.conditional_reason
+
+    _, step = expansion.crowns["cluster-admin"]
+    assert step.is_conditional
+    assert "P6" in step.conditional_reason
+    assert "P8" in step.conditional_reason
+
+
 # ----------------------------------------------------------------------- P10
 
 
@@ -465,3 +598,190 @@ def test_resource_names_do_not_authorize_other_secrets_in_derived_grants() -> No
         grant.allows("get", "secrets", "", resource_name="other-secret") is False
         for grant in expansion.grants
     )
+
+
+# ------------------------------------------------------------ cluster-admin
+
+
+def test_core_only_wildcard_is_not_cluster_admin() -> None:
+    """Wildcard em apiGroups [""] não prova acesso aos demais grupos."""
+    role = cluster_role("core-admin", rule(("*",), ("*",), api_groups=("",)))
+    binding = cluster_binding("core-admin-binding", role, sa("attacker", "team-a"))
+
+    expansion = expand(catalog_of([role], [binding]), sa("attacker", "team-a"))
+
+    assert "cluster-admin" not in expansion.crowns, (
+        "cluster-admin exige uma regra com apiGroups curinga, não só o core group"
+    )
+
+
+def test_all_group_wildcard_in_cluster_binding_is_cluster_admin() -> None:
+    role = cluster_role("admin", rule(("*",), ("*",), api_groups=("*",)))
+    binding = cluster_binding("admin-binding", role, sa("attacker", "team-a"))
+
+    expansion = expand(catalog_of([role], [binding]), sa("attacker", "team-a"))
+
+    assert "cluster-admin" in expansion.crowns
+    _, step = expansion.crowns["cluster-admin"]
+    assert step.conditional_reason is None, "grant direto é prova, não condição"
+
+
+def test_split_wildcard_rules_do_not_add_up_to_cluster_admin() -> None:
+    """Regras separadas não provam a cobertura combinada dos três eixos."""
+    role = cluster_role(
+        "split",
+        rule(("get",), ("*",), api_groups=("*",)),
+        rule(("*",), ("*",), api_groups=("",)),
+    )
+    binding = cluster_binding("split-binding", role, sa("attacker", "team-a"))
+
+    expansion = expand(catalog_of([role], [binding]), sa("attacker", "team-a"))
+
+    assert "cluster-admin" not in expansion.crowns, (
+        "não somar regras: a união não cobre todos os verbos em todos os grupos"
+    )
+
+
+def test_wildcard_with_resource_names_is_not_cluster_admin() -> None:
+    role = cluster_role(
+        "named-admin",
+        rule(("*",), ("*",), api_groups=("*",), resource_names=("um-objeto",)),
+    )
+    binding = cluster_binding("named-admin-binding", role, sa("attacker", "team-a"))
+
+    expansion = expand(catalog_of([role], [binding]), sa("attacker", "team-a"))
+
+    assert "cluster-admin" not in expansion.crowns, (
+        "resourceNames restringe os verbos com nome observável; não é admin pleno"
+    )
+
+
+# ------------------------------------------- condicionalidade P2/P4/P5/P6
+
+
+@pytest.mark.parametrize("privileged", [False, True])
+def test_p2_node_access_only_for_privileged_workload_and_conditional(
+    privileged: bool,
+) -> None:
+    """P2: exec em workload comum não vira nó; privilegiado gera condição."""
+    execer = namespaced_role("execer", "team-a", rule(("create",), ("pods/exec",)))
+    binding = role_binding("execer-binding", "team-a", execer, sa("attacker", "team-a"))
+    workload = Workload(
+        kind="Pod",
+        name="target",
+        namespace="team-a",
+        service_account="target-sa",
+        privileged=privileged,
+    )
+
+    expansion = expand(catalog_of([execer], [binding], [workload]), sa("attacker", "team-a"))
+
+    assert sa("target-sa", "team-a").key in expansion.identities
+    if not privileged:
+        assert "node-access" not in expansion.crowns, (
+            "P2 em workload sem hostPath/privileged não deriva acesso ao nó"
+        )
+        return
+    assert "node-access" in expansion.crowns
+    _, step = expansion.crowns["node-access"]
+    assert step.primitive == "P2"
+    assert step.is_conditional, "P2 em workload privilegiado é possibilidade, não prova"
+    assert "não é provado" in step.conditional_reason
+
+
+@pytest.mark.parametrize(
+    ("resource", "api_group", "primitive", "kind"),
+    [
+        ("pods", "", "P4", "Pod"),
+        ("deployments", "apps", "P5", "Deployment"),
+    ],
+)
+def test_p4_p5_node_access_is_conditional_but_identity_stays(
+    resource: str, api_group: str, primitive: str, kind: str
+) -> None:
+    """P4/P5: criar workload dá identidade; acesso ao nó é condicional."""
+    creator = namespaced_role(
+        "creator", "team-a", rule(("create",), (resource,), api_groups=(api_group,))
+    )
+    binding = role_binding("creator-binding", "team-a", creator, sa("attacker", "team-a"))
+    workload = Workload(
+        kind=kind,
+        name="victim",
+        namespace="team-a",
+        service_account="victim-sa",
+    )
+
+    expansion = expand(catalog_of([creator], [binding], [workload]), sa("attacker", "team-a"))
+
+    _, identity_step = expansion.identities[sa("victim-sa", "team-a").key]
+    assert identity_step.primitive == primitive
+    assert identity_step.conditional_reason is None, (
+        "executar o workload com a SA alvo é ganho direto; a admissão é outra questão"
+    )
+    assert "node-access" in expansion.crowns
+    _, crown_step = expansion.crowns["node-access"]
+    assert crown_step.primitive == primitive
+    assert crown_step.is_conditional, "acesso ao nó não pode ser vendido como fato provado"
+    assert "admissão" in crown_step.conditional_reason or "PodSecurity" in crown_step.conditional_reason
+    assert "poderia" in crown_step.detail
+
+
+def test_create_pods_with_resource_names_still_triggers_p4() -> None:
+    """resourceNames não impede create: o P4 continua derivando identidade."""
+    creator = namespaced_role(
+        "creator",
+        "team-a",
+        rule(("create",), ("pods",), resource_names=("pod-com-nome",)),
+    )
+    binding = role_binding("creator-binding", "team-a", creator, sa("attacker", "team-a"))
+    workload = Workload(
+        kind="Pod", name="victim", namespace="team-a", service_account="victim-sa"
+    )
+
+    expansion = expand(catalog_of([creator], [binding], [workload]), sa("attacker", "team-a"))
+
+    assert sa("victim-sa", "team-a").key in expansion.identities, (
+        "create pods deve ser autorizado mesmo com resourceNames (nome não observável)"
+    )
+    assert "node-access" in expansion.crowns
+
+
+def test_p6_derived_cluster_admin_is_conditional() -> None:
+    """P6 aproxima o roleRef; o crown derivado não pode ser rotulado como provado."""
+    trigger = cluster_role(
+        "rbac-writer",
+        rule(("create",), ("clusterrolebindings",), api_groups=(RBAC,)),
+    )
+    target = cluster_role("target-admin", rule(("*",), ("*",), api_groups=("*",)))
+    binding = cluster_binding("rbac-writer-binding", trigger, sa("attacker", "team-a"))
+
+    expansion = expand(
+        catalog_of([trigger, target], [binding]), sa("attacker", "team-a")
+    )
+
+    assert "cluster-admin" in expansion.crowns
+    _, step = expansion.crowns["cluster-admin"]
+    assert step.is_conditional, "P6 não verifica bind/escalate nem escalation prevention"
+    assert "P6" in step.conditional_reason
+    target_grant = allowed(expansion.grants, "delete", "nodes")
+    assert target_grant is not None
+    assert target_grant.is_conditional, "o grant derivado pelo P6 também é condicional"
+
+
+def test_p6_namespaced_rolebinding_grants_are_conditional() -> None:
+    """P6 via RoleBinding: o grant namespaced derivado carrega a hipótese."""
+    trigger = namespaced_role(
+        "binder", "team-a", rule(("create",), ("rolebindings",), api_groups=(RBAC,))
+    )
+    target = cluster_role("secret-reader", rule(("get",), ("secrets",)))
+    binding = role_binding("binder-binding", "team-a", trigger, sa("attacker", "team-a"))
+
+    expansion = expand(
+        catalog_of([trigger, target], [binding]), sa("attacker", "team-a")
+    )
+
+    grant = allowed(expansion.grants, "get", "secrets", "team-a")
+    assert grant is not None
+    assert grant.role_label == "ClusterRole/secret-reader"
+    assert grant.is_conditional
+    assert "P6" in grant.conditional_reason

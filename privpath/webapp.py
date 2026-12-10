@@ -24,10 +24,19 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader
 
 from .catalog import Catalog
-from .engine import EscalationPath, analyze
+from .engine import (
+    TRUNCATION_MAX_DEPTH,
+    TRUNCATION_MAX_EXPANSIONS,
+    TRUNCATION_MAX_PATHS,
+    TRUNCATION_REASON_ORDER,
+    AnalysisResult,
+    EscalationPath,
+    analyze_result,
+)
 from .model import Subject
 from .parser import load
 from .primitives import Crown, Expansion, Step, expand
+from .report import conditional_reason
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
@@ -44,10 +53,34 @@ DEFAULT_CROWN_LEVEL = "low"
 
 NODE_TYPE_RANK = {"start": 0, "identity": 1, "crown": 2}
 
+_TRUNCATION_LABELS = {
+    TRUNCATION_MAX_DEPTH: (
+        "limite de profundidade (max_depth): sujeitos no limite ainda tinham "
+        "expansão possível"
+    ),
+    TRUNCATION_MAX_PATHS: (
+        "limite de caminhos (max_paths): há resultados além do limite"
+    ),
+    TRUNCATION_MAX_EXPANSIONS: (
+        "limite de expansões (max_expansions): a fila de busca ainda tinha "
+        "sujeitos pendentes"
+    ),
+}
+
 
 def crown_level(key: str) -> str:
     """Classe CSS do crown. Crowns desconhecidos caem no nível neutro."""
     return CROWN_LEVELS.get(key, DEFAULT_CROWN_LEVEL)
+
+
+def _ordered_reasons(reasons: Iterable[str]) -> list[str]:
+    unique = set(reasons)
+    known = [reason for reason in TRUNCATION_REASON_ORDER if reason in unique]
+    return known + sorted(unique - set(TRUNCATION_REASON_ORDER))
+
+
+def _reason_label(reason: str) -> str:
+    return _TRUNCATION_LABELS.get(reason, reason)
 
 
 @dataclass(frozen=True)
@@ -70,6 +103,9 @@ class Snapshot:
     page: dict[str, Any] = field(default_factory=dict)
     graph: dict[str, Any] = field(default_factory=dict)
     graph_json: str = ""
+    complete: bool = True
+    truncation_reasons: tuple[str, ...] = ()
+    incomplete_subjects: int = 0
 
 
 def _crown_payload(crown: Crown) -> dict[str, Any]:
@@ -91,7 +127,9 @@ def _resolve_identity(
 
     ``EscalationPath`` guarda apenas os passos; o alvo intermediário é
     reconstruído reexpandindo o sujeito atual (``expand`` é determinístico).
-    Em caso de empate, a menor ``Subject.key`` vence, mantendo o JSON estável.
+    Passos alternativos para a mesma identidade (P1/P2/P3/P4/P5/P9) também são
+    consultados. Em caso de empate, a menor ``Subject.key`` vence, mantendo o
+    JSON estável.
     """
     expansion = cache.get(subject.key)
     if expansion is None:
@@ -99,7 +137,7 @@ def _resolve_identity(
         cache[subject.key] = expansion
     matches = [
         target
-        for target, candidate in expansion.identities.values()
+        for _, target, candidate in expansion.identity_candidates()
         if candidate == step
     ]
     if not matches:
@@ -180,15 +218,22 @@ def _add_crown_node(nodes: dict[str, dict[str, Any]], crown: Crown) -> None:
 def _graph_and_page(
     catalog: Catalog,
     results: list[tuple[Subject, list[EscalationPath]]],
+    *,
+    complete: bool = True,
+    truncation_reasons: tuple[str, ...] = (),
+    incomplete_subjects: int = 0,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     """Monta o payload da página, o grafo e o JSON canônico."""
     expand_cache: dict[str, Expansion] = {}
     nodes: dict[str, dict[str, Any]] = {}
-    edge_map: dict[tuple[str, str, str, str, str, str], dict[str, Any]] = {}
+    edge_map: dict[
+        tuple[str, str, str, str, str, str, str | None], dict[str, Any]
+    ] = {}
     starts = {subject.key for subject, _ in results}
     subjects_payload: list[dict[str, Any]] = []
     crown_counts: dict[str, int] = {}
     crown_objects: dict[str, Crown] = {}
+    conditional_paths = 0
 
     for subject, subject_paths in results:
         _add_subject_node(nodes, subject, starts)
@@ -197,6 +242,14 @@ def _graph_and_page(
             crown_counts[path.crown.key] = crown_counts.get(path.crown.key, 0) + 1
             crown_objects.setdefault(path.crown.key, path.crown)
             walked = _walk_path(catalog, path, expand_cache)
+            conditional_reasons: list[str] = []
+            for step in path.steps:
+                reason = conditional_reason(step)
+                if reason and reason not in conditional_reasons:
+                    conditional_reasons.append(reason)
+            conditional = bool(conditional_reasons)
+            if conditional:
+                conditional_paths += 1
 
             _add_subject_node(nodes, subject, starts)
             for walk in walked:
@@ -213,6 +266,7 @@ def _graph_and_page(
                             "type": "identity",
                         },
                     )
+                step_condition = conditional_reason(walk.step)
                 edge_key = (
                     walk.source,
                     walk.target,
@@ -220,6 +274,7 @@ def _graph_and_page(
                     walk.step.title,
                     walk.step.detail,
                     walk.step.evidence,
+                    step_condition,
                 )
                 edge_map.setdefault(
                     edge_key,
@@ -230,6 +285,7 @@ def _graph_and_page(
                         "title": walk.step.title,
                         "detail": walk.step.detail,
                         "evidence": walk.step.evidence,
+                        "conditional_reason": step_condition,
                     },
                 )
 
@@ -237,6 +293,8 @@ def _graph_and_page(
                 {
                     "crown": _crown_payload(path.crown),
                     "depth": path.depth,
+                    "conditional": conditional,
+                    "conditional_reasons": conditional_reasons,
                     "steps": [
                         {
                             "index": walk.index,
@@ -244,6 +302,9 @@ def _graph_and_page(
                             "title": walk.step.title,
                             "detail": walk.step.detail,
                             "evidence": walk.step.evidence,
+                            "conditional_reason": conditional_reason(
+                                walk.step
+                            ),
                             "source": walk.source,
                             "target": walk.target,
                         }
@@ -276,6 +337,7 @@ def _graph_and_page(
             str(edge["title"]),
             str(edge["detail"]),
             str(edge["evidence"]),
+            str(edge["conditional_reason"] or ""),
         ),
     )
     for index, edge in enumerate(sorted_edges):
@@ -294,6 +356,7 @@ def _graph_and_page(
     ]
     catalog_summary = catalog.summary()
 
+    ordered_reasons = _ordered_reasons(truncation_reasons)
     summary = {
         "subjects_with_paths": len(results),
         "paths": total_paths,
@@ -302,6 +365,10 @@ def _graph_and_page(
             key: crown_objects[key].label for key in sorted(crown_counts)
         },
         "warnings": list(catalog.warnings),
+        "complete": complete,
+        "truncation_reasons": ordered_reasons,
+        "incomplete_subjects": incomplete_subjects,
+        "conditional_paths": conditional_paths,
     }
 
     page = {
@@ -312,6 +379,15 @@ def _graph_and_page(
             "files": catalog_summary["files"],
             "objects": sum(catalog_summary["objects"].values()),
             "workloads": catalog_summary["workloads"],
+            "conditional_paths": conditional_paths,
+        },
+        "search": {
+            "complete": complete,
+            "incomplete_subjects": incomplete_subjects,
+            "reasons": [
+                {"code": reason, "label": _reason_label(reason)}
+                for reason in ordered_reasons
+            ],
         },
         "subjects": subjects_payload,
         "warnings": list(catalog.warnings),
@@ -336,18 +412,33 @@ def _graph_and_page(
 def _build_snapshot(paths: Iterable[str]) -> Snapshot:
     catalog = load(paths)
     results: list[tuple[Subject, list[EscalationPath]]] = []
+    reasons: set[str] = set()
+    incomplete_subjects = 0
     for subject in catalog.subjects():
-        found = analyze(catalog, subject)
-        if found:
-            results.append((subject, found))
+        analysis: AnalysisResult = analyze_result(catalog, subject)
+        if analysis.paths:
+            results.append((subject, analysis.paths))
+        if not analysis.complete:
+            incomplete_subjects += 1
+            reasons.update(analysis.truncation_reasons)
     results.sort(key=lambda item: item[0].key)
-    page, graph, graph_json = _graph_and_page(catalog, results)
+    ordered = tuple(_ordered_reasons(reasons))
+    page, graph, graph_json = _graph_and_page(
+        catalog,
+        results,
+        complete=not ordered,
+        truncation_reasons=ordered,
+        incomplete_subjects=incomplete_subjects,
+    )
     return Snapshot(
         catalog=catalog,
         results=results,
         page=page,
         graph=graph,
         graph_json=graph_json,
+        complete=not ordered,
+        truncation_reasons=ordered,
+        incomplete_subjects=incomplete_subjects,
     )
 
 

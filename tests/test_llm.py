@@ -5,7 +5,14 @@ import json
 import httpx
 import pytest
 
-from privpath.llm import CONFIG_ERROR, LLMClient, LLMConfig, LLMError
+from privpath.llm import (
+    CONFIG_ERROR,
+    MAX_CONTEXT_BYTES,
+    MAX_OUTPUT_TOKENS,
+    LLMClient,
+    LLMConfig,
+    LLMError,
+)
 
 
 def make_config(**overrides) -> LLMConfig:
@@ -63,6 +70,8 @@ def test_chat_returns_content_and_sends_openai_payload():
     assert request.headers["Content-Type"] == "application/json"
     assert body["model"] == "modelo-teste"
     assert body["temperature"] == 0
+    assert body["max_tokens"] == MAX_OUTPUT_TOKENS
+    assert MAX_OUTPUT_TOKENS == 4096
     assert body["messages"] == [
         {"role": "system", "content": "seu papel"},
         {"role": "user", "content": "dados do caminho"},
@@ -151,3 +160,52 @@ def test_timeout_becomes_llm_error():
         client.chat("s", "u")
 
     assert "timeout" in str(info.value).lower()
+
+
+def test_context_above_utf8_limit_is_rejected_before_transport():
+    def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover
+        raise AssertionError("nenhuma requisição deve sair acima do teto")
+
+    client = LLMClient(make_config(), transport=httpx.MockTransport(handler))
+    half = MAX_CONTEXT_BYTES // 2
+    system = "s" * half
+    user = "u" * (MAX_CONTEXT_BYTES - half + 1)
+
+    with pytest.raises(LLMError) as info:
+        client.chat(system, user)
+
+    message = str(info.value)
+    assert str(MAX_CONTEXT_BYTES) in message
+    assert str(MAX_CONTEXT_BYTES + 1) in message
+    assert "nada foi enviado" in message.lower()
+
+
+def test_context_limit_counts_utf8_bytes_not_characters():
+    def handler(request: httpx.Request) -> httpx.Response:  # pragma: no cover
+        raise AssertionError("nenhuma requisição deve sair acima do teto")
+
+    client = LLMClient(make_config(), transport=httpx.MockTransport(handler))
+    # Cada "é" ocupa 2 bytes em UTF-8: caracteres <= teto, bytes > teto.
+    user = "é" * ((MAX_CONTEXT_BYTES // 2) + 1)
+
+    with pytest.raises(LLMError) as info:
+        client.chat("s", user)
+
+    assert "bytes UTF-8" in str(info.value)
+
+
+def test_context_exactly_at_limit_is_allowed():
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "ok"}}]}
+        )
+
+    client = LLMClient(make_config(), transport=httpx.MockTransport(handler))
+    system = "s"
+    user = "u" * (MAX_CONTEXT_BYTES - len(system.encode("utf-8")))
+
+    assert client.chat(system, user) == "ok"
+    assert captured["body"]["max_tokens"] == MAX_OUTPUT_TOKENS

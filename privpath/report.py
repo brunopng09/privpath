@@ -2,8 +2,24 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from .engine import EscalationPath
 from .model import Subject
+
+
+def conditional_reason(step: Any) -> str | None:
+    """Motivo condicional do passo, se o primitivo o expuser.
+
+    O campo ``Step.conditional_reason`` é opcional (pode ser adicionado por
+    outros módulos); a ausência dele não quebra a formatação. Aceitamos alguns
+    nomes equivalentes para não acoplar o relatório a uma grafia só.
+    """
+    for attribute in ("conditional_reason", "condition_reason", "condition"):
+        value = getattr(step, attribute, None)
+        if value:
+            return str(value)
+    return None
 
 
 def format_path(path: EscalationPath) -> str:
@@ -14,6 +30,9 @@ def format_path(path: EscalationPath) -> str:
         lines.append(f"  {index}. [{step.primitive}] {step.title}")
         lines.append(f"     ganho : {step.detail}")
         lines.append(f"     evid. : {step.evidence}")
+        reason = conditional_reason(step)
+        if reason:
+            lines.append(f"     cond. : {reason}")
     lines.append(f"     crown : {path.crown.detail}")
     return "\n".join(lines)
 

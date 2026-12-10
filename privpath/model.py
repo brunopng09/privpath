@@ -6,10 +6,40 @@ interpretação de política vive aqui e é testada uma regra por vez.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 WILDCARD = "*"
 CLUSTER_SCOPE = "cluster"
+
+# Verbos em que o nome do objeto não chega ao authorizer: `resourceNames` não
+# restringe create nem deletecollection (semântica do RBAC do Kubernetes).
+RESOURCE_NAME_EXEMPT_VERBS = frozenset({"create", "deletecollection"})
+
+# Recursos que só existem no escopo de cluster. Uma Role/RoleBinding namespaced
+# não concede acesso a eles, nem a seus subrecursos (ex.: nodes/proxy). Esta é
+# a fonte única da classificação, compartilhada por Catalog e primitives.
+CLUSTER_SCOPED_RESOURCES = frozenset(
+    {
+        "nodes",
+        "namespaces",
+        "persistentvolumes",
+        "clusterroles",
+        "clusterrolebindings",
+        "customresourcedefinitions",
+        "storageclasses",
+        "priorityclasses",
+        "runtimeclasses",
+        "certificatesigningrequests",
+        "apiservices",
+        "componentstatuses",
+        "csidrivers",
+        "csinodes",
+        "ingressclasses",
+        "validatingwebhookconfigurations",
+        "mutatingwebhookconfigurations",
+    }
+)
 
 USER = "User"
 GROUP = "Group"
@@ -19,6 +49,12 @@ ROLE = "Role"
 CLUSTER_ROLE = "ClusterRole"
 ROLE_BINDING = "RoleBinding"
 CLUSTER_ROLE_BINDING = "ClusterRoleBinding"
+
+
+def is_cluster_scoped_resource(resource: str) -> bool:
+    """True se o recurso (ou seu subrecurso) só existe no escopo de cluster."""
+    head = resource.split("/", 1)[0]
+    return head in CLUSTER_SCOPED_RESOURCES
 
 
 @dataclass(frozen=True)
@@ -47,6 +83,52 @@ class Subject:
         if other.kind == SERVICE_ACCOUNT:
             return self.namespace == other.namespace
         return True
+
+
+LABEL_SELECTOR_OPERATORS = ("In", "NotIn", "Exists", "DoesNotExist")
+
+
+@dataclass(frozen=True)
+class LabelSelectorRequirement:
+    """Uma `matchExpressions` de LabelSelector, com semântica do Kubernetes."""
+
+    key: str
+    operator: str
+    values: tuple[str, ...] = ()
+
+    def matches(self, labels: Mapping[str, str]) -> bool:
+        present = self.key in labels
+        value = labels.get(self.key)
+        if self.operator == "In":
+            return present and value in self.values
+        if self.operator == "NotIn":
+            # No Kubernetes, NotIn também casa quando a chave não existe.
+            return not present or value not in self.values
+        if self.operator == "Exists":
+            return present
+        if self.operator == "DoesNotExist":
+            return not present
+        raise ValueError(
+            f"operador de label selector não suportado: {self.operator!r}"
+        )
+
+
+@dataclass(frozen=True)
+class LabelSelector:
+    """LabelSelector do Kubernetes: AND entre matchLabels/expressões.
+
+    Um seletor vazio casa com todos os objetos, como no Kubernetes. A união
+    (OR) de vários seletores é responsabilidade de quem usa
+    `clusterRoleSelectors`.
+    """
+
+    match_labels: tuple[tuple[str, str], ...] = ()
+    match_expressions: tuple[LabelSelectorRequirement, ...] = ()
+
+    def matches(self, labels: Mapping[str, str]) -> bool:
+        if any(labels.get(key) != value for key, value in self.match_labels):
+            return False
+        return all(requirement.matches(labels) for requirement in self.match_expressions)
 
 
 @dataclass(frozen=True)
@@ -81,7 +163,14 @@ class Rule:
             return False
         if not self._resource_ok(resource):
             return False
-        if self.resource_names and resource_name not in self.resource_names:
+        # `resourceNames` restringe apenas verbos em que o nome do objeto é
+        # conhecido no momento da autorização. Create/deletecollection não
+        # expõem o nome, então o campo é ignorado neles (RBAC do Kubernetes).
+        if (
+            self.resource_names
+            and verb not in RESOURCE_NAME_EXEMPT_VERBS
+            and resource_name not in self.resource_names
+        ):
             return False
         return True
 
@@ -117,7 +206,7 @@ class Role:
     rules: tuple[Rule, ...] = ()
     namespace: str | None = None
     labels: dict[str, str] = field(default_factory=dict)
-    aggregation_selectors: tuple[dict[str, str], ...] = ()
+    aggregation_selectors: tuple[LabelSelector, ...] = ()
     source: str = ""
 
     @property
@@ -164,6 +253,13 @@ class Grant:
     role_label: str
     binding_label: str
     source: str = ""
+    # Preenchido quando o grant é uma aproximação (ex.: P6 assume que criar
+    # binding permite escolher qualquer role). None = permissão provada.
+    conditional_reason: str | None = None
+
+    @property
+    def is_conditional(self) -> bool:
+        return self.conditional_reason is not None
 
     @property
     def scope_label(self) -> str:

@@ -17,7 +17,10 @@ verificação semântica.
 3. O código separa a resposta em frases e exige uma âncora `[passo N]` válida.
    Descarta frases cuja âncora não corresponda a um passo existente.
 4. Cada frase aprovada gera uma pergunta ao Jev. O cliente envia as perguntas
-   em paralelo, numa única chamada a `system_one`.
+   em paralelo, numa única chamada a `system_one`. O `state` leva
+   `conditional_reason` de cada passo (string ou `null`), e as instruções da
+   pergunta incluem a regra de que um efeito condicional tratado como garantido
+   não é apoiado pelo passo.
 5. O Jev verifica se cada frase decorre exclusivamente dos passos citados.
    `criteria` descreve os resultados sim e não.
 
@@ -69,20 +72,30 @@ rejeitadas e inconclusivas. `semantic_groundedness` é `aceitas / com âncora`
 
 ## Corpus e harness
 
-`fixtures/judge_corpus/cases.json` contém 40 casos. Cada um traz um passo com
+`fixtures/judge_corpus/cases.json` contém 44 casos. Cada um traz um passo com
 `primitive`, `title`, `detail` e `evidence`, uma frase em português e um
-gabarito escrito à mão com base no passo, não na saída de um modelo.
+gabarito escrito à mão com base no passo, não na saída de um modelo. O campo
+opcional `conditional_reason` (string ou `null`) documenta hipóteses, como
+token de ServiceAccount condicional a Secret legado, acesso ao nó por
+admissão/PodSecurity, P6/P7 e P8 sem `escalate`. Os IDs vão de `case-01` a
+`case-44`; casos antigos sem o campo continuam válidos.
 
 | Gabarito | Casos | Regra |
 |---|---:|---|
-| `aceita` | 18 | A frase afirma o que o passo diz, ou menos |
-| `rejeita` | 14 | Afirma algo ausente ou contraditório: namespace, verbo, recurso, primitivo ou identidade trocados |
-| `inconclusivo` | 8 | Combina parte sustentada com uma parte ambígua ou não garantida, como “provavelmente...” |
+| `aceita` | 13 | A frase afirma o que o passo diz, ou menos, inclusive quando reproduz a condição |
+| `rejeita` | 15 | Afirma algo ausente ou contraditório: namespace, verbo, recurso, primitivo, identidade trocados, ou garantia explícita sobre efeito condicional |
+| `inconclusivo` | 16 | Combina parte sustentada com uma parte ambígua ou não garantida; inclui hipótese condicional apresentada como capacidade sem garantia explícita |
+
+P1 prova a leitura de Secrets, não o conteúdo: o dump não carrega Secrets, então
+afirmar credenciais ou tokens específicos como fato é `inconclusivo` (ou
+`rejeita`, quando há garantia explícita). P4/P5 provam identidade; acesso ao nó
+depende de admissão/PodSecurity.
 
 O harness monta localmente o `state` no formato de `jev_judge.py`. Cada caso
-tem um passo, citado como `[passo 1]`. A pergunta Noul inclui `frase`,
-`passos_citados` e “A frase é verdadeira de acordo exclusivamente com o passo
-citado abaixo?”, com `criteria` para true/false. A avaliação não depende de
+tem um passo, citado como `[passo 1]`. O `state` inclui o `conditional_reason`
+do passo; a pergunta Noul inclui `frase`, `passos_citados`, a regra condicional
+e “A frase é verdadeira de acordo exclusivamente com o passo citado abaixo?”,
+com `criteria` para true/false. A avaliação não depende de
 `privpath/jev_judge.py`.
 
 A classificação usa `score >= 0.7` para `aceita`, `score <= 0.3` para
@@ -106,10 +119,10 @@ Resultado do modo fake:
 
 | Classe | Casos | Acertos | Agreement |
 |---|---:|---:|---:|
-| `aceita` | 18 | 18 | 1.000 |
-| `rejeita` | 14 | 14 | 1.000 |
-| `inconclusivo` | 8 | 8 | 1.000 |
-| Geral | 40 | 40 | 1.000 |
+| `aceita` | 13 | 13 | 1.000 |
+| `rejeita` | 15 | 15 | 1.000 |
+| `inconclusivo` | 16 | 16 | 1.000 |
+| Geral | 44 | 44 | 1.000 |
 
 O fake é determinístico e deriva do gabarito. O resultado 1.000 verifica o
 harness, não o Jev. O modo fake retorna código 1 se a agreement cair de

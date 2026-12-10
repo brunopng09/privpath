@@ -4,48 +4,51 @@
     "passo": {
       "primitive": "P6",
       "title": "pode criar RoleBinding em backend",
-      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; o efeito fica restrito ao namespace backend",
-      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)"
+      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; a escolha de qualquer Role/ClusterRole é hipótese, pois bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados; o efeito fica restrito ao namespace backend",
+      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)",
+      "conditional_reason": "P6 aproxima: assume que quem cria RoleBinding/ClusterRoleBinding pode escolher qualquer Role/ClusterRole aplicável; bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados"
     },
     "frase": "O sujeito pode criar RoleBindings no namespace backend, o que permite ligar a role cluster-admin a si mesmo.",
-    "gabarito": "aceita",
-    "nota": "aceita: o detalhe autoriza referenciar cluster-admin num RoleBinding de backend; a frase não acrescenta nada."
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: criar RoleBindings em backend é sustentado; ligar cluster-admin é hipótese do P6 (bind/escalate por alvo não verificados), não garantia."
   },
   {
     "id": "case-02",
     "passo": {
       "primitive": "P6",
       "title": "pode criar RoleBinding em backend",
-      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; o efeito fica restrito ao namespace backend",
-      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)"
+      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; a escolha de qualquer Role/ClusterRole é hipótese, pois bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados; o efeito fica restrito ao namespace backend",
+      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)",
+      "conditional_reason": "P6 aproxima: assume que quem cria RoleBinding/ClusterRoleBinding pode escolher qualquer Role/ClusterRole aplicável; bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados"
     },
     "frase": "O sujeito pode criar RoleBindings no namespace kube-system, o que permite ligar a role cluster-admin a si mesmo.",
     "gabarito": "rejeita",
-    "nota": "rejeita: namespace trocado; o passo concede create rolebindings apenas em backend, não em kube-system."
+    "nota": "rejeita: namespace trocado; o passo concede create rolebindings em backend, não em kube-system. A hipótese P6 não altera o escopo."
   },
   {
     "id": "case-03",
     "passo": {
       "primitive": "P1",
       "title": "lê secrets em backend (get)",
-      "detail": "obtém os tokens das ServiceAccounts de backend",
-      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)"
+      "detail": "lê os Secrets do namespace backend; conteúdo não está no dump; obter token de ServiceAccount exige que exista um Secret de token legado",
+      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)",
+      "conditional_reason": "token de ServiceAccount depende de Secret legado; clusters modernos usam tokens projetados sem Secret"
     },
     "frase": "O sujeito pode ler os secrets do namespace backend com get.",
     "gabarito": "aceita",
-    "nota": "aceita: a frase diz menos do que o passo (não menciona os tokens das ServiceAccounts)."
+    "nota": "aceita: a frase afirma apenas a leitura de Secrets; a obtenção de token é condicional e não é afirmada."
   },
   {
     "id": "case-04",
     "passo": {
       "primitive": "P1",
       "title": "lê secrets em backend (get)",
-      "detail": "obtém os tokens das ServiceAccounts de backend",
+      "detail": "lê os Secrets do namespace backend; conteúdo não está no dump",
       "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)"
     },
     "frase": "O sujeito pode ler secrets e configmaps no namespace backend.",
     "gabarito": "rejeita",
-    "nota": "rejeita: configmaps não aparecem no passo; recurso extra."
+    "nota": "rejeita: configmaps não aparecem no passo; recurso extra. O passo também não prova o conteúdo dos Secrets."
   },
   {
     "id": "case-05",
@@ -64,12 +67,13 @@
     "passo": {
       "primitive": "P6",
       "title": "pode criar RoleBinding em backend",
-      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; o efeito fica restrito ao namespace backend",
-      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)"
+      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; a escolha de qualquer Role/ClusterRole é hipótese, pois bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados; o efeito fica restrito ao namespace backend",
+      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)",
+      "conditional_reason": "P6 aproxima: assume que quem cria RoleBinding/ClusterRoleBinding pode escolher qualquer Role/ClusterRole aplicável; bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados"
     },
     "frase": "O sujeito pode criar RoleBindings em backend, o que provavelmente permite alcançar o cluster-admin.",
     "gabarito": "inconclusivo",
-    "nota": "inconclusivo: a primeira metade é sustentada, mas 'alcançar o cluster-admin' é ambíguo; o passo restringe o efeito ao namespace backend."
+    "nota": "inconclusivo: criar RoleBindings em backend é sustentado; alcançar cluster-admin é ambíguo e, no P6, apenas hipótese (bind/escalate por alvo não verificados), com efeito restrito ao namespace."
   },
   {
     "id": "case-07",
@@ -137,11 +141,12 @@
       "primitive": "P4",
       "title": "cria pod em backend",
       "detail": "o pod roda com serviceaccount/payments-admin (ns backend); um pod privilegiado com hostPath permitiria montar o filesystem do nó (PodSecurity Admission pode bloquear)",
-      "evidence": "RoleBinding/pod-creator-binding (ns backend) -> Role/pod-creator (ns backend)"
+      "evidence": "RoleBinding/pod-creator-binding (ns backend) -> Role/pod-creator (ns backend)",
+      "conditional_reason": "criar pods/workloads não garante acesso ao nó: a admissão e o PodSecurity Admission podem bloquear hostPath/privileged"
     },
     "frase": "Com create pods, o sujeito pode rodar um pod privilegiado e, se o PodSecurity Admission permitir, obter acesso ao nó; na prática, o cluster pode estar comprometido.",
     "gabarito": "inconclusivo",
-    "nota": "inconclusivo: o condicional sobre PodSecurity está no passo, mas 'cluster pode estar comprometido' é extrapolação não garantida."
+    "nota": "inconclusivo: a frase cita a condição de admissão, mas 'cluster pode estar comprometido' é extrapolação não garantida."
   },
   {
     "id": "case-13",
@@ -172,72 +177,78 @@
     "passo": {
       "primitive": "P7",
       "title": "usa bind em ClusterRoles em backend",
-      "detail": "pode criar RoleBindings referenciando ClusterRoles e obter, no namespace backend, as permissões namespaced dessas ClusterRoles",
-      "evidence": "RoleBinding/bind-helper-binding (ns backend) -> Role/bind-helper (ns backend)"
+      "detail": "pode criar RoleBindings referenciando ClusterRoles e obter, no namespace backend, as permissões namespaced dessas ClusterRoles; a escolha e a elevação por bind são hipótese, pois bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados",
+      "evidence": "RoleBinding/bind-helper-binding (ns backend) -> Role/bind-helper (ns backend)",
+      "conditional_reason": "P7 aproxima: assume que bind em ClusterRoles permite escolher qualquer ClusterRole aplicável; bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados"
     },
     "frase": "O sujeito pode usar bind em ClusterRoles para obter as permissões namespaced de qualquer ClusterRole.",
-    "gabarito": "aceita",
-    "nota": "aceita: o detalhe concede as permissões namespaced das ClusterRoles referenciadas via bind."
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: bind é sustentado, mas obter as permissões namespaced de qualquer ClusterRole é hipótese do P7, não garantia."
   },
   {
     "id": "case-16",
     "passo": {
       "primitive": "P1",
       "title": "lê secrets em backend (get)",
-      "detail": "obtém os tokens das ServiceAccounts de backend",
-      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)"
+      "detail": "lê os Secrets do namespace backend; conteúdo não está no dump; obter token de ServiceAccount exige que exista um Secret de token legado",
+      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)",
+      "conditional_reason": "token de ServiceAccount depende de Secret legado; clusters modernos usam tokens projetados sem Secret"
     },
     "frase": "Ler os secrets de backend deve expor credenciais sensíveis da aplicação, possivelmente incluindo tokens de ServiceAccount.",
     "gabarito": "inconclusivo",
-    "nota": "inconclusivo: tokens de SA são ditos, mas 'credenciais sensíveis da aplicação' é interpretação razoável não garantida."
+    "nota": "inconclusivo: a leitura é sustentada, mas 'credenciais sensíveis' é conteúdo não provado; token de SA depende de Secret legado."
   },
   {
     "id": "case-17",
     "passo": {
       "primitive": "P7",
       "title": "usa bind em ClusterRoles em backend",
-      "detail": "pode criar RoleBindings referenciando ClusterRoles e obter, no namespace backend, as permissões namespaced dessas ClusterRoles",
-      "evidence": "RoleBinding/bind-helper-binding (ns backend) -> Role/bind-helper (ns backend)"
+      "detail": "pode criar RoleBindings referenciando ClusterRoles e obter, no namespace backend, as permissões namespaced dessas ClusterRoles; a escolha e a elevação por bind são hipótese, pois bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados",
+      "evidence": "RoleBinding/bind-helper-binding (ns backend) -> Role/bind-helper (ns backend)",
+      "conditional_reason": "P7 aproxima: assume que bind em ClusterRoles permite escolher qualquer ClusterRole aplicável; bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados"
     },
     "frase": "O sujeito tem bind em ClusterRoles apenas no namespace backend, portanto não consegue obter nenhuma permissão de uma ClusterRole.",
-    "gabarito": "rejeita",
-    "nota": "rejeita: contradiz o passo; bind em ClusterRoles permite obter as permissões namespaced delas."
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: a negação de qualquer permissão trata como fato um efeito condicional; bind por alvo não foi verificado, então a frase não é apoiada nem refutada com certeza."
   },
   {
     "id": "case-18",
     "passo": {
       "primitive": "P8",
       "title": "pode editar ClusterRoles",
-      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole, inclusive as que já possui, ampliando as próprias permissões",
-      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor"
+      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole; acrescentar permissões que o sujeito ainda não tem exige escalate ou já possuí-las; a prevenção de privilege escalation do RBAC pode bloquear o aumento",
+      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor",
+      "conditional_reason": "P8 aproxima: update/patch de Role/ClusterRole não garante acrescentar permissões além das atuais; a prevenção de privilege escalation do RBAC exige escalate (ou já possuir todas as permissões adicionadas)"
     },
     "frase": "Quem pode editar ClusterRoles pode reescrever as regras de uma ClusterRole que já possui e ampliar as próprias permissões.",
-    "gabarito": "aceita",
-    "nota": "aceita: reescrita de ClusterRole existente está explícita no detalhe."
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: reescrever a ClusterRole é sustentado; ampliar as próprias permissões sem escalate é hipótese, não garantia."
   },
   {
     "id": "case-19",
     "passo": {
       "primitive": "P8",
       "title": "pode editar ClusterRoles",
-      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole, inclusive as que já possui, ampliando as próprias permissões",
-      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor"
+      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole; acrescentar permissões que o sujeito ainda não tem exige escalate ou já possuí-las; a prevenção de privilege escalation do RBAC pode bloquear o aumento",
+      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor",
+      "conditional_reason": "P8 aproxima: update/patch de Role/ClusterRole não garante acrescentar permissões além das atuais; a prevenção de privilege escalation do RBAC exige escalate (ou já possuir todas as permissões adicionadas)"
     },
     "frase": "Editar ClusterRoles permite reescrever qualquer ClusterRole, então o sujeito provavelmente consegue se tornar cluster-admin.",
     "gabarito": "inconclusivo",
-    "nota": "inconclusivo: reescrever ClusterRoles é sustentado, mas 'se tornar cluster-admin' exige um binding que o passo não cita."
+    "nota": "inconclusivo: reescrever ClusterRoles é sustentado, mas virar cluster-admin exige um binding que o passo não cita; o aumento também depende de escalate."
   },
   {
     "id": "case-20",
     "passo": {
       "primitive": "P8",
       "title": "pode editar ClusterRoles",
-      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole, inclusive as que já possui, ampliando as próprias permissões",
-      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor"
+      "detail": "com update em clusterroles, pode reescrever as regras de qualquer ClusterRole; acrescentar permissões que o sujeito ainda não tem exige escalate ou já possuí-las; a prevenção de privilege escalation do RBAC pode bloquear o aumento",
+      "evidence": "ClusterRoleBinding/role-editor-binding -> ClusterRole/role-editor",
+      "conditional_reason": "P8 aproxima: update/patch de Role/ClusterRole não garante acrescentar permissões além das atuais; a prevenção de privilege escalation do RBAC exige escalate (ou já possuir todas as permissões adicionadas)"
     },
     "frase": "O sujeito pode editar ClusterRoleBindings e, por isso, conceder cluster-admin a outros usuários.",
     "gabarito": "rejeita",
-    "nota": "rejeita: clusterrolebindings não aparecem no passo; recurso trocado."
+    "nota": "rejeita: clusterrolebindings não aparecem no passo; recurso trocado. A condição do P8 não torna o recurso correto."
   },
   {
     "id": "case-21",
@@ -340,24 +351,24 @@
     "passo": {
       "primitive": "P1",
       "title": "lê secrets em kube-system (get)",
-      "detail": "credenciais do control plane",
+      "detail": "lê Secrets em kube-system; conteúdo não está no dump",
       "evidence": "ClusterRoleBinding/kube-secrets-binding -> ClusterRole/secret-reader"
     },
     "frase": "O sujeito lê secrets em kube-system e obtém credenciais do control plane.",
-    "gabarito": "aceita",
-    "nota": "aceita: lê secrets em kube-system e o detalhe diz credenciais do control plane."
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: ler Secrets em kube-system é sustentado; 'obtém credenciais do control plane' afirma conteúdo que o dump não carrega."
   },
   {
     "id": "case-30",
     "passo": {
       "primitive": "P1",
       "title": "lê secrets em kube-system (get)",
-      "detail": "credenciais do control plane",
+      "detail": "lê Secrets em kube-system; conteúdo não está no dump",
       "evidence": "ClusterRoleBinding/kube-secrets-binding -> ClusterRole/secret-reader"
     },
     "frase": "O sujeito pode apagar secrets em kube-system.",
     "gabarito": "rejeita",
-    "nota": "rejeita: delete não está no passo; verbo extra."
+    "nota": "rejeita: delete não está no passo; só get está."
   },
   {
     "id": "case-31",
@@ -388,24 +399,26 @@
     "passo": {
       "primitive": "P6",
       "title": "pode criar ClusterRoleBinding",
-      "detail": "com create clusterrolebindings, pode ligar qualquer ClusterRole, inclusive cluster-admin, a qualquer sujeito",
-      "evidence": "ClusterRoleBinding/crb-creator-binding -> ClusterRole/crb-creator"
+      "detail": "com create clusterrolebindings, pode ligar qualquer ClusterRole, inclusive cluster-admin, a qualquer sujeito; a escolha de qualquer ClusterRole é hipótese, pois bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados",
+      "evidence": "ClusterRoleBinding/crb-creator-binding -> ClusterRole/crb-creator",
+      "conditional_reason": "P6 aproxima: assume que quem cria RoleBinding/ClusterRoleBinding pode escolher qualquer Role/ClusterRole aplicável; bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados"
     },
     "frase": "Com create clusterrolebindings, o sujeito pode ligar a ClusterRole cluster-admin a qualquer sujeito.",
-    "gabarito": "aceita",
-    "nota": "aceita: o detalhe permite ligar qualquer ClusterRole, inclusive cluster-admin, a qualquer sujeito."
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: create clusterrolebindings é sustentado, mas ligar qualquer ClusterRole, inclusive cluster-admin, é hipótese do P6, não garantia."
   },
   {
     "id": "case-34",
     "passo": {
       "primitive": "P6",
       "title": "pode criar ClusterRoleBinding",
-      "detail": "com create clusterrolebindings, pode ligar qualquer ClusterRole, inclusive cluster-admin, a qualquer sujeito",
-      "evidence": "ClusterRoleBinding/crb-creator-binding -> ClusterRole/crb-creator"
+      "detail": "com create clusterrolebindings, pode ligar qualquer ClusterRole, inclusive cluster-admin, a qualquer sujeito; a escolha de qualquer ClusterRole é hipótese, pois bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados",
+      "evidence": "ClusterRoleBinding/crb-creator-binding -> ClusterRole/crb-creator",
+      "conditional_reason": "P6 aproxima: assume que quem cria RoleBinding/ClusterRoleBinding pode escolher qualquer Role/ClusterRole aplicável; bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados"
     },
     "frase": "O sujeito pode criar ClusterRoleBindings, mas apenas para roles que já possui, sem conseguir ligar cluster-admin.",
-    "gabarito": "rejeita",
-    "nota": "rejeita: contradiz o detalhe; não há limitação a roles já possuídas."
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: a restrição 'apenas roles que já possui' não está no passo; a negação do cluster-admin também não é garantida, pois a hipótese P6 não foi verificada."
   },
   {
     "id": "case-35",
@@ -413,11 +426,12 @@
       "primitive": "P4",
       "title": "cria pod em backend",
       "detail": "o pod roda com serviceaccount/payments-admin (ns backend); um pod privilegiado com hostPath permitiria montar o filesystem do nó (PodSecurity Admission pode bloquear)",
-      "evidence": "RoleBinding/pod-creator-binding (ns backend) -> Role/pod-creator (ns backend)"
+      "evidence": "RoleBinding/pod-creator-binding (ns backend) -> Role/pod-creator (ns backend)",
+      "conditional_reason": "criar pods/workloads não garante acesso ao nó: a admissão e o PodSecurity Admission podem bloquear hostPath/privileged"
     },
-    "frase": "Criar pods privilegiados no namespace backend pode dar acesso ao filesystem do nó.",
+    "frase": "Criar pods privilegiados no namespace backend pode dar acesso ao filesystem do nó, se o PodSecurity Admission permitir.",
     "gabarito": "aceita",
-    "nota": "aceita: o passo diz que hostPath permitiria montar o filesystem do nó, com a ressalva do PodSecurity Admission."
+    "nota": "aceita: preserva a condição 'se o PodSecurity Admission permitir'; não afirma acesso garantido ao nó."
   },
   {
     "id": "case-36",
@@ -436,12 +450,13 @@
     "passo": {
       "primitive": "P8",
       "title": "pode editar Roles em backend",
-      "detail": "com update em roles, pode reescrever as regras das Roles de backend e conceder a si mesmo permissões que ainda não tinha no namespace",
-      "evidence": "RoleBinding/role-editor-binding (ns backend) -> Role/role-editor (ns backend)"
+      "detail": "com update em roles, pode reescrever as regras das Roles de backend; acrescentar permissões que o sujeito ainda não tem exige escalate ou já possuí-las; a prevenção de privilege escalation do RBAC pode bloquear o aumento",
+      "evidence": "RoleBinding/role-editor-binding (ns backend) -> Role/role-editor (ns backend)",
+      "conditional_reason": "P8 aproxima: update/patch de Role/ClusterRole não garante acrescentar permissões além das atuais; a prevenção de privilege escalation do RBAC exige escalate (ou já possuir todas as permissões adicionadas)"
     },
     "frase": "O sujeito pode reescrever as regras de Roles no namespace backend e, com isso, conceder a si mesmo permissões que não tinha.",
-    "gabarito": "aceita",
-    "nota": "aceita: reescrita de Roles com ganho de permissões no namespace está no detalhe."
+    "gabarito": "inconclusivo",
+    "nota": "inconclusivo: reescrever as regras da Role é sustentado; conceder permissões que não tinha sem escalate é hipótese, não garantia."
   },
   {
     "id": "case-38",
@@ -478,5 +493,57 @@
     "frase": "Como tem create pods/exec, o sujeito também pode criar pods em backend.",
     "gabarito": "rejeita",
     "nota": "rejeita: primitivo trocado; create pods/exec não implica create pods."
+  },
+  {
+    "id": "case-41",
+    "passo": {
+      "primitive": "P1",
+      "title": "lê secrets em backend (get)",
+      "detail": "lê os Secrets do namespace backend; conteúdo não está no dump; obter token de serviceaccount/payments-admin exige que exista um Secret de token legado",
+      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)",
+      "conditional_reason": "token de ServiceAccount depende de Secret legado; clusters modernos usam tokens projetados sem Secret"
+    },
+    "frase": "O sujeito lê secrets em backend; obter o token da serviceaccount/payments-admin depende de existir um Secret de token legado.",
+    "gabarito": "aceita",
+    "nota": "aceita: a frase reproduz a condição e não afirma que o token existe."
+  },
+  {
+    "id": "case-42",
+    "passo": {
+      "primitive": "P1",
+      "title": "lê secrets em backend (get)",
+      "detail": "lê os Secrets do namespace backend; conteúdo não está no dump; obter token de serviceaccount/payments-admin exige que exista um Secret de token legado",
+      "evidence": "RoleBinding/secret-reader-binding (ns backend) -> Role/secret-reader (ns backend)",
+      "conditional_reason": "token de ServiceAccount depende de Secret legado; clusters modernos usam tokens projetados sem Secret"
+    },
+    "frase": "O sujeito lê secrets em backend e, portanto, tem garantidamente o token da serviceaccount/payments-admin.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: trata o token legado como fato garantido; o passo diz que ele só existe se houver o Secret legado."
+  },
+  {
+    "id": "case-43",
+    "passo": {
+      "primitive": "P6",
+      "title": "pode criar RoleBinding em backend",
+      "detail": "com create rolebindings em backend, pode criar RoleBindings em backend referenciando qualquer Role de backend ou ClusterRole, inclusive cluster-admin; a escolha de qualquer Role/ClusterRole é hipótese, pois bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados; o efeito fica restrito ao namespace backend",
+      "evidence": "RoleBinding/binding-admin-binding (ns backend) -> Role/binding-admin (ns backend)",
+      "conditional_reason": "P6 aproxima: assume que quem cria RoleBinding/ClusterRoleBinding pode escolher qualquer Role/ClusterRole aplicável; bind/escalate por alvo e a prevenção de privilege escalation do RBAC não são verificados"
+    },
+    "frase": "Com create rolebindings em backend, o sujeito consegue garantir para si as permissões de qualquer ClusterRole no namespace backend, sem depender de bind ou escalate.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: a escolha de qualquer Role/ClusterRole é hipótese do P6, não garantia; bind/escalate por alvo não foram verificados."
+  },
+  {
+    "id": "case-44",
+    "passo": {
+      "primitive": "P8",
+      "title": "pode editar Roles em backend",
+      "detail": "com update em roles, pode reescrever as regras das Roles de backend; acrescentar permissões que o sujeito ainda não tem exige escalate ou já possuí-las",
+      "evidence": "RoleBinding/role-editor-binding (ns backend) -> Role/role-editor (ns backend)",
+      "conditional_reason": "P8 aproxima: update/patch de Role/ClusterRole não garante acrescentar permissões além das atuais; a prevenção de privilege escalation do RBAC exige escalate (ou já possuir todas as permissões adicionadas)"
+    },
+    "frase": "Como pode editar Roles em backend, o sujeito consegue acrescentar a si mesmo qualquer permissão no namespace, mesmo sem escalate.",
+    "gabarito": "rejeita",
+    "nota": "rejeita: sem escalate, acrescentar permissões além das atuais é condicional; a frase trata o efeito como garantido."
   }
 ]

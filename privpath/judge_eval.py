@@ -43,14 +43,20 @@ DEFAULT_YES = 0.7
 DEFAULT_NO = 0.3
 
 # Montagem da pergunta Noul. Os textos e as formas abaixo são espelhados de
-# privpath/jev_judge.py (outro agente): state com a lista de passos numerados e
-# instructions com frase + passos_citados + pergunta. Ficam locais de propósito,
-# para que o harness de avaliação não dependa do módulo de integração; se o
-# pipeline mudar a pergunta, atualize estes espelhos junto.
+# privpath/jev_judge.py: state com a lista de passos numerados (incluindo a
+# condição opcional de cada passo) e instructions com frase + passos_citados +
+# pergunta + regra condicional. Ficam locais de propósito, para que o harness de
+# avaliação não dependa do módulo de integração; se o pipeline mudar a pergunta,
+# atualize estes espelhos junto.
 NOUL_QUESTION = "q0"
 JEV_QUESTION = "A frase é verdadeira de acordo exclusivamente com o passo citado abaixo?"
 JEV_TRUE = "A afirmação da frase decorre do conteúdo do passo citado"
 JEV_FALSE = "A frase afirma algo que não está no passo citado ou o contradiz"
+JEV_CONDITIONAL_RULE = (
+    "Se o passo citado tem conditional_reason preenchido, o efeito é "
+    "condicional: uma frase que o trate como fato garantido, sem a condição, "
+    "não é apoiada pelo passo."
+)
 
 # Scores do fake: derivados do gabarito para que o harness seja verificável
 # offline. Não são uma avaliação do Jev — são um teste do encanamento.
@@ -58,6 +64,7 @@ FAKE_SCORES = {"aceita": 0.95, "rejeita": 0.05, "inconclusivo": 0.5}
 
 CASE_FIELDS = frozenset({"id", "passo", "frase", "gabarito", "nota"})
 STEP_FIELDS = ("primitive", "title", "detail", "evidence")
+STEP_OPTIONAL_FIELDS = ("conditional_reason",)
 CONFIG_ERROR = "configure TYPESAFE_API_KEY ou use --fake"
 
 
@@ -113,7 +120,9 @@ def _text(container: dict[str, object], key: str, path: Path, label: str) -> str
 def _parse_step(raw: object, path: Path, label: str) -> Step:
     if not isinstance(raw, dict):
         raise _fail(path, f"{label}: 'passo' deve ser um objeto JSON")
-    unknown = sorted(set(raw) - set(STEP_FIELDS))
+    unknown = sorted(
+        set(raw) - set(STEP_FIELDS) - set(STEP_OPTIONAL_FIELDS)
+    )
     if unknown:
         raise _fail(path, f"{label}: campo desconhecido em 'passo': {', '.join(unknown)}")
     missing = [field for field in STEP_FIELDS if field not in raw]
@@ -122,7 +131,15 @@ def _parse_step(raw: object, path: Path, label: str) -> Step:
     values = {
         field: _text(raw, field, path, f"{label}.passo") for field in STEP_FIELDS
     }
-    return Step(**values)
+    conditional = raw.get("conditional_reason")
+    if conditional is not None:
+        if not isinstance(conditional, str):
+            raise _fail(
+                path,
+                f"{label}.passo: 'conditional_reason' deve ser string ou null",
+            )
+        conditional = conditional.strip() or None
+    return Step(**values, conditional_reason=conditional)
 
 
 def _parse_case(
@@ -208,6 +225,7 @@ def build_state(step: Step) -> dict[str, object]:
                 "title": step.title,
                 "detail": step.detail,
                 "evidence": step.evidence,
+                "conditional_reason": step.conditional_reason,
             }
         ]
     }
@@ -221,6 +239,7 @@ def build_question(case: JudgeCase) -> dict[str, object]:
             "frase": case.sentence,
             "passos_citados": [1],
             "pergunta": JEV_QUESTION,
+            "regra_condicional": JEV_CONDITIONAL_RULE,
         },
         "criteria": {"true": JEV_TRUE, "false": JEV_FALSE},
     }
@@ -476,6 +495,7 @@ class JudgeReport:
                     "veredito": result.verdict,
                     "score": round(result.score, 6),
                     "agreement": result.agreed,
+                    "conditional_reason": result.case.step.conditional_reason,
                     "nota": result.case.note,
                 }
                 for result in self.results

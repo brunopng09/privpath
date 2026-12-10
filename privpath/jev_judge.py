@@ -28,12 +28,14 @@ from .explain import (
     ExplanationValidation,
     anchored_sentences,
     format_validation,
+    incomplete_notice,
     run_explanation,
+    truncation_text,
 )
 from .llm import CONFIG_ERROR as LLM_CONFIG_ERROR
 from .llm import LLMClient, LLMConfig, LLMError
 from .primitives import Step
-from .report import format_path
+from .report import conditional_reason, format_path
 
 if TYPE_CHECKING:  # pragma: no cover - apenas para anotação
     from httpx2 import BaseTransport
@@ -54,6 +56,11 @@ JEV_QUESTION = (
 )
 JEV_TRUE = "A afirmação da frase decorre do conteúdo do passo citado"
 JEV_FALSE = "A frase afirma algo que não está no passo citado ou o contradiz"
+JEV_CONDITIONAL_RULE = (
+    "Se o passo citado tem conditional_reason preenchido, o efeito é "
+    "condicional: uma frase que o trate como fato garantido, sem a condição, "
+    "não é apoiada pelo passo."
+)
 
 ACCEPTED = "ACEITA"
 REJECTED = "REJEITA"
@@ -161,6 +168,7 @@ def build_state(steps: Sequence[Step]) -> dict[str, object]:
                 "title": step.title,
                 "detail": step.detail,
                 "evidence": step.evidence,
+                "conditional_reason": conditional_reason(step),
             }
             for index, step in enumerate(steps, start=1)
         ]
@@ -190,6 +198,7 @@ def build_questions(
             "frase": text,
             "passos_citados": cited,
             "pergunta": JEV_QUESTION,
+            "regra_condicional": JEV_CONDITIONAL_RULE,
         }
         questions[f"q{index}"] = Noul(
             instructions=instructions,
@@ -380,6 +389,15 @@ def judge_command(
         return 2
 
     if run.path is None or run.validation is None:
+        if run.inconclusive:
+            print(
+                f"julgamento inconclusivo para {run.subject}: a busca, dentro "
+                "dos limites, não encontrou um resultado conclusivo, mas foi "
+                f"truncada ({truncation_text(run.truncation_reasons)}). A "
+                "ausência de caminhos não está provada; nada foi enviado ao "
+                "Jev."
+            )
+            return 1
         print(f"nenhum caminho de escalada encontrado para {run.subject}.")
         return 0
 
@@ -398,4 +416,7 @@ def judge_command(
     print(format_validation(run.validation))
     print()
     print(format_judgments(judgments, metrics, yes=yes, no=no))
+    if not run.complete:
+        print()
+        print(incomplete_notice(run.truncation_reasons))
     return 0

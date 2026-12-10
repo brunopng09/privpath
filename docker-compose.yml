@@ -1,12 +1,18 @@
 # Demo local: docker compose up --build
 # UI em http://localhost:8000 servindo fixtures/lab.
+# A UI não tem autenticação; a porta é publicada apenas no loopback do host.
 
 services:
   app:
     build:
       context: .
     ports:
-      - "8000:8000"
-    # O comando vem do Dockerfile (python -m privpath serve ... 0.0.0.0:8000).
+      # 127.0.0.1 limita o acesso ao próprio host. Não publique em todas as
+      # interfaces sem controle de acesso externo: a UI não autentica usuários.
+      - "127.0.0.1:8000:8000"
+    # O comando vem do Dockerfile: dentro do container o uvicorn escuta em
+    # 0.0.0.0:8000, necessário para o mapeamento de porta. Esse bind do
+    # container não adiciona autenticação; a exposição no host é definida em
+    # `ports`.
     # Demo, não serviço de produção: sem restart automático.
     restart: "no"

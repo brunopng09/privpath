@@ -29,6 +29,12 @@
           <span class="stat-number">{{ summary.paths }}</span>
           <span class="stat-label">caminho(s) de escalada</span>
         </div>
+        {% if summary.conditional_paths %}
+        <div class="stat">
+          <span class="stat-number">{{ summary.conditional_paths }}</span>
+          <span class="stat-label">caminho(s) condicional(is)</span>
+        </div>
+        {% endif %}
       </div>
 
       {% if summary.crowns %}
@@ -42,6 +48,22 @@
       <p class="meta">
         {{ summary.files }} arquivo(s) analisado(s) · {{ summary.objects }} objeto(s) RBAC · {{ summary.workloads }} workload(s)
       </p>
+
+      {% if not search.complete %}
+      <div class="warnings" role="note">
+        <strong>Busca incompleta</strong>
+        <p>
+          A análise foi truncada em {{ search.incomplete_subjects }} sujeito(s).
+          Os caminhos listados são os encontrados dentro dos limites; não provam
+          ausência de outros caminhos.
+        </p>
+        <ul>
+          {% for reason in search.reasons %}
+          <li>{{ reason.label }} <span class="meta">({{ reason.code }})</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
 
       {% if warnings %}
       <div class="warnings" role="note">
@@ -89,8 +111,26 @@
           <div class="path-head">
             <span class="path-route">{{ subject.label }} <span class="arrow">→</span> {{ path.crown.label }}</span>
             <span class="badge crown-{{ path.crown.level }}">{{ path.crown.key }}</span>
+            {% if path.conditional %}
+            <span class="badge crown-medium">condicional</span>
+            {% endif %}
             <span class="meta">{{ path.depth }} salto(s)</span>
           </div>
+
+          {% if path.conditional %}
+          <div class="warnings" role="note">
+            <strong>Caminho condicional</strong>
+            <p>
+              Pelo menos um passo depende de uma hipótese. O efeito não é um
+              fato garantido enquanto a condição não se confirmar.
+            </p>
+            <ul>
+              {% for reason in path.conditional_reasons %}
+              <li>{{ reason }}</li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
 
           <ol class="steps">
             {% for step in path.steps %}
@@ -104,6 +144,10 @@
                 <dd>{{ step.detail }}</dd>
                 <dt>evidência</dt>
                 <dd>{{ step.evidence }}</dd>
+                {% if step.conditional_reason %}
+                <dt>condição</dt>
+                <dd>{{ step.conditional_reason }}</dd>
+                {% endif %}
               </dl>
             </li>
             {% endfor %}
@@ -117,7 +161,15 @@
         {% endfor %}
       </article>
       {% else %}
+      {% if search.complete %}
       <p class="empty">Nenhum caminho de escalada encontrado nos arquivos analisados.</p>
+      {% else %}
+      <p class="empty">
+        Busca inconclusiva: a análise, dentro dos limites, não encontrou um
+        resultado conclusivo, mas foi truncada. A ausência de caminhos não está
+        provada.
+      </p>
+      {% endif %}
       {% endfor %}
     </section>
   </main>

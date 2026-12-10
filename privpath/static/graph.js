@@ -86,6 +86,14 @@
     appendField(panel, "título", edge.data("title"));
     appendField(panel, "ganho", edge.data("detail"));
     appendField(panel, "evidência", edge.data("evidence"), "panel-code");
+    if (edge.data("conditional_reason")) {
+      appendField(
+        panel,
+        "condição",
+        edge.data("conditional_reason"),
+        "panel-conditional"
+      );
+    }
 
     var sourceId = edge.data("source");
     var targetId = edge.data("target");
@@ -187,7 +195,8 @@
           primitive: edge.primitive,
           title: edge.title,
           detail: edge.detail || "",
-          evidence: edge.evidence
+          evidence: edge.evidence,
+          conditional_reason: edge.conditional_reason || ""
         }
       });
     });

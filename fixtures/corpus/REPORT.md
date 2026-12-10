@@ -94,7 +94,9 @@ que o escopo for definido, cabe um 25º caso (por exemplo,
 2. **SAs alvo de P1/P3 precisam existir no dump.** `service_accounts_in`
    só conhece SAs que aparecem em binding ou workload no namespace. Os
    cenários dão às SAs alvo uma RoleBinding namespaced inofensiva (ou um
-   workload) para que o token esteja, de fato, no dump.
+   workload) para que a SA seja conhecida pelo parser. O dump não carrega
+   Secrets, então a existência de um token legado não é provada: a inferência
+   de P1 é condicional (clusters modernos usam token projetado sem Secret).
 3. **Cluster-wide vs. namespaced.** `single-01`, `single-03`, `single-04`,
    `single-06` e `single-08` usam ClusterRoleBinding, então os crowns
    cluster-wide são derivados de grants de escopo de cluster.

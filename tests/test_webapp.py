@@ -9,6 +9,8 @@ from typing import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+import privpath.webapp as webapp
+from privpath.engine import AnalysisResult
 from privpath.webapp import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,6 +185,87 @@ def test_graph_json_is_deterministic_and_canonical(lab_client: TestClient) -> No
         sort_keys=True,
         separators=(",", ":"),
     )
+
+
+def test_graph_json_and_html_expose_conditional_paths(lab_client: TestClient) -> None:
+    data = json.loads(lab_client.get("/graph.json").text)
+    paths = [path for subject in data["subjects"] for path in subject["paths"]]
+
+    assert any(path["conditional"] for path in paths)
+    conditional = next(path for path in paths if path["conditional"])
+    assert conditional["conditional_reasons"]
+    assert all("conditional_reason" in step for step in conditional["steps"])
+    assert any(step["conditional_reason"] for step in conditional["steps"])
+    assert all("conditional_reason" in edge for edge in data["edges"])
+    assert data["summary"]["conditional_paths"] == sum(
+        1 for path in paths if path["conditional"]
+    )
+    assert data["summary"]["complete"] is True
+    assert data["summary"]["truncation_reasons"] == []
+
+    html = lab_client.get("/").text
+    assert "Caminho condicional" in html
+    assert "condição" in html
+    assert "P6 aproxima" in html
+    graph_script = (STATIC / "graph.js").read_text(encoding="utf-8")
+    assert 'edge.data("conditional_reason")' in graph_script
+    assert '"condição"' in graph_script
+
+
+def test_incomplete_search_is_explicit_and_not_conclusive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "team.yaml"
+    path.write_text(
+        """
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reader
+  namespace: team
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: reader-binding
+  namespace: team
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: reader
+subjects:
+  - kind: User
+    name: alice
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        webapp,
+        "analyze_result",
+        lambda catalog, subject: AnalysisResult(
+            paths=[], complete=False, truncation_reasons=("max_depth",)
+        ),
+    )
+    client = TestClient(create_app([str(path)]))
+    try:
+        html = client.get("/").text
+        data = json.loads(client.get("/graph.json").text)
+    finally:
+        client.close()
+
+    assert "Busca incompleta" in html
+    assert "max_depth" in html
+    assert "Busca inconclusiva" in html
+    assert "Nenhum caminho de escalada encontrado" not in html
+
+    assert data["subjects"] == []
+    assert data["summary"]["complete"] is False
+    assert data["summary"]["truncation_reasons"] == ["max_depth"]
+    assert data["summary"]["incomplete_subjects"] == 1
 
 
 def test_unknown_route_returns_404(lab_client: TestClient) -> None:

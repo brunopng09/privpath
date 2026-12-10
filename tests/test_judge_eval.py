@@ -17,6 +17,7 @@ from privpath.judge_eval import (
     DEFAULT_NO,
     DEFAULT_YES,
     GABARITOS,
+    JEV_CONDITIONAL_RULE,
     JEV_FALSE,
     JEV_QUESTION,
     JEV_TRUE,
@@ -89,12 +90,12 @@ def make_case(case_id: str, expected: str) -> JudgeCase:
 # ------------------------------------------------------------------ carregamento
 
 
-def test_corpus_has_40_cases_with_expected_distribution():
+def test_corpus_has_44_cases_with_expected_distribution():
     cases = load_corpus(CORPUS)
 
-    assert len(cases) == 40
+    assert len(cases) == 44
     assert Counter(case.expected for case in cases) == Counter(
-        {"aceita": 18, "rejeita": 14, "inconclusivo": 8}
+        {"aceita": 13, "rejeita": 15, "inconclusivo": 16}
     )
     assert all(case.expected in GABARITOS for case in cases)
 
@@ -103,9 +104,9 @@ def test_corpus_ids_are_deterministic_and_unique():
     cases = load_corpus(CORPUS)
 
     assert [case.id for case in cases] == [
-        f"case-{index:02d}" for index in range(1, 41)
+        f"case-{index:02d}" for index in range(1, 45)
     ]
-    assert len({case.id for case in cases}) == 40
+    assert len({case.id for case in cases}) == 44
 
 
 def test_corpus_steps_are_well_formed_and_notes_match_the_gabarito():
@@ -236,6 +237,7 @@ def test_state_and_question_assembly_mirror_the_step():
     assert entry["title"] == case.step.title
     assert entry["detail"] == case.step.detail
     assert entry["evidence"] == case.step.evidence
+    assert entry["conditional_reason"] == case.step.conditional_reason
 
     assert question["type"] == "noul"
     instructions = question["instructions"]
@@ -243,9 +245,39 @@ def test_state_and_question_assembly_mirror_the_step():
     assert instructions["frase"] == case.sentence
     assert instructions["passos_citados"] == [1]
     assert instructions["pergunta"] == JEV_QUESTION
+    assert instructions["regra_condicional"] == JEV_CONDITIONAL_RULE
     criteria = question["criteria"]
     assert isinstance(criteria, dict)
     assert criteria == {"true": JEV_TRUE, "false": JEV_FALSE}
+
+
+def test_optional_conditional_reason_is_parsed_and_mirrored(tmp_path):
+    raw = raw_case()
+    raw["passo"]["conditional_reason"] = "só se o Secret legado existir"
+    case = load_corpus(write_cases(tmp_path, [raw]))[0]
+
+    assert case.step.conditional_reason == "só se o Secret legado existir"
+    entry = build_state(case.step)["passos"][0]
+    assert entry["conditional_reason"] == "só se o Secret legado existir"
+    question = build_question(case)
+    assert question["instructions"]["regra_condicional"] == JEV_CONDITIONAL_RULE
+
+
+def test_optional_conditional_reason_accepts_null_and_keeps_old_shape(tmp_path):
+    raw = raw_case()
+    raw["passo"]["conditional_reason"] = None
+    case = load_corpus(write_cases(tmp_path, [raw]))[0]
+
+    assert case.step.conditional_reason is None
+    assert build_state(case.step)["passos"][0]["conditional_reason"] is None
+
+
+def test_optional_conditional_reason_rejects_non_string(tmp_path):
+    raw = raw_case()
+    raw["passo"]["conditional_reason"] = 123
+
+    with pytest.raises(ValueError, match="conditional_reason.*string ou null"):
+        load_corpus(write_cases(tmp_path, [raw]))
 
 
 # ------------------------------------------------------------------ modo fake
@@ -257,7 +289,7 @@ def test_fake_mode_on_the_full_corpus_is_100_percent_and_exit_zero(capsys):
     captured = capsys.readouterr()
     assert code == 0
     assert "MODO FAKE (sem rede)" in captured.out
-    assert "agreement  : 1.000 (40/40)" in captured.out
+    assert "agreement  : 1.000 (44/44)" in captured.out
     assert "falhas     : nenhuma" in captured.out
 
 
@@ -270,14 +302,14 @@ def test_fake_mode_json_is_parseable_and_complete(capsys):
     assert "MODO FAKE (sem rede)" in captured.err
     assert data["mode"] == "fake"
     assert data["thresholds"] == {"yes": DEFAULT_YES, "no": DEFAULT_NO}
-    assert data["aggregate"]["cases"] == 40
-    assert data["aggregate"]["correct"] == 40
+    assert data["aggregate"]["cases"] == 44
+    assert data["aggregate"]["correct"] == 44
     assert data["aggregate"]["agreement"] == 1.0
     assert data["aggregate"]["exit_code"] == 0
-    assert len(data["cases"]) == 40
-    assert data["aggregate"]["confusion"]["aceita"]["aceita"] == 18
-    assert data["aggregate"]["confusion"]["rejeita"]["rejeita"] == 14
-    assert data["aggregate"]["confusion"]["inconclusivo"]["inconclusivo"] == 8
+    assert len(data["cases"]) == 44
+    assert data["aggregate"]["confusion"]["aceita"]["aceita"] == 13
+    assert data["aggregate"]["confusion"]["rejeita"]["rejeita"] == 15
+    assert data["aggregate"]["confusion"]["inconclusivo"]["inconclusivo"] == 16
 
 
 def test_custom_thresholds_change_verdicts_and_fail_the_fake_gate(capsys):
@@ -290,7 +322,7 @@ def test_custom_thresholds_change_verdicts_and_fail_the_fake_gate(capsys):
     assert data["aggregate"]["agreement"] < 1.0
     assert data["aggregate"]["exit_code"] == 1
     # 0.95 (aceita) fica abaixo de --yes 0.99 e cai no meio.
-    assert by_id["case-01"]["veredito"] == "inconclusivo"
+    assert by_id["case-03"]["veredito"] == "inconclusivo"
     # 0.05 (rejeita) continua <= --no 0.30.
     assert by_id["case-02"]["veredito"] == "rejeita"
 
@@ -305,7 +337,7 @@ def test_evaluate_with_fake_judge_has_perfect_agreement():
     report = evaluate(cases, FakeJudge())
 
     assert report.agreement == 1.0
-    assert report.correct == 40
+    assert report.correct == 44
     assert report.exit_code() == 0
     assert report.fake is True
     assert report.failures() == ()
