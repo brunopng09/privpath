@@ -2,6 +2,12 @@
 
 [![CI](https://github.com/brunopng09/privpath/actions/workflows/ci.yml/badge.svg)](https://github.com/brunopng09/privpath/actions/workflows/ci.yml)
 
+> **Status: projeto em andamento.** O motor determinístico, a CLI, a UI web e a
+> camada LLM estão funcionais e testados; a rodada atual de trabalho é fechar
+> CI com lint/typecheck/coverage, validação externa do corpus de avaliação e
+> os itens de acabamento listados nas limitações. Issues e sugestões são
+> bem-vindas.
+
 PrivPath encontra caminhos de escalada de privilégio em Kubernetes RBAC. Recebe
 dumps YAML de roles, bindings e workloads coletados com `kubectl`, calcula as
 permissões efetivas e mostra quais sujeitos alcançam cada crown jewel, com a
