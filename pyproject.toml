@@ -13,6 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "httpx>=0.27"]
+jev = ["typesafe-sdk>=0.7", "httpx2>=2.18.1"]
 
 [project.scripts]
 privpath = "privpath.cli:main"
