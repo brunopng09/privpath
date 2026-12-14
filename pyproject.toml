@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "httpx>=0.27"]
+dev = ["pytest>=8.0", "httpx>=0.27", "typesafe-sdk>=0.7", "httpx2>=2.18.1"]
 jev = ["typesafe-sdk>=0.7", "httpx2>=2.18.1"]
 
 [project.scripts]
